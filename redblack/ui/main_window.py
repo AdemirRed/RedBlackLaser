@@ -5725,7 +5725,7 @@ class MainWindow(QMainWindow):
         if self._acao_matriz == "maquina":
             try:
                 texto, perc = mz.gerar(m)
-            except (gc.GcodeInvalido, pc.LimiteExcedido) as e:
+            except (gc.GcodeInvalido, pc.LimiteExcedido, MemoryError) as e:  # imagem gigante: mensagem, não fecha
                 self.show_error("Matriz não gerada", str(e))
                 return
             self.enviar_teste(texto, perc.tempo_s)
@@ -5827,7 +5827,7 @@ class MainWindow(QMainWindow):
             return False
         try:
             texto, perc = mz.gerar_precisao(30.0, 30.0, float(v["lado"]), float(v["potencia"]), float(v["velocidade"]))
-        except (gc.GcodeInvalido, pc.LimiteExcedido) as e:
+        except (gc.GcodeInvalido, pc.LimiteExcedido, MemoryError) as e:  # imagem gigante: mensagem, não fecha
             self.show_error("Teste não gerado", str(e))
             return False
         if v["acao"] == "maquina":
@@ -6009,7 +6009,7 @@ class MainWindow(QMainWindow):
             if not ((info["dentro_da_area"] or self.rotativo.ativo) and info["fim_desligado"]):
                 raise gc.GcodeInvalido("Conferência do G-code falhou (área ou laser ao final).")
             gc.salvar(path, texto)
-        except (gc.GcodeInvalido, pc.LimiteExcedido) as e:
+        except (gc.GcodeInvalido, pc.LimiteExcedido, MemoryError) as e:  # imagem gigante: mensagem, não fecha
             self.show_error("G-code não gerado", str(e))
             return False
         except OSError as e:
@@ -6406,7 +6406,7 @@ class MainWindow(QMainWindow):
         QApplication.processEvents()
         try:
             texto, caixa, info = self.gcode_do_trabalho()
-        except (gc.GcodeInvalido, pc.LimiteExcedido) as e:
+        except (gc.GcodeInvalido, pc.LimiteExcedido, MemoryError) as e:  # imagem gigante: mensagem, não fecha
             QApplication.restoreOverrideCursor()
             self.show_error("Trabalho não iniciado", str(e))
             return False
@@ -6428,7 +6428,11 @@ class MainWindow(QMainWindow):
                 return False
             dx, dy = pos[0] - caixa[0], pos[1] - caixa[1]
             texto = gc.deslocar(texto, dx, dy)  # sem mexer na origem guardada no controlador
+            texto = gc.voltar_para(texto, *pos)  # no fim volta para onde começou, não para o canto deslocado
             caixa = (caixa[0] + dx, caixa[1] + dy, caixa[2] + dx, caixa[3] + dy)
+            mov = gc.caixa_movimentos(texto)  # inclui os deslocamentos sem laser: também batem no batente
+            if mov and not self.rotativo.ativo:
+                caixa = (min(caixa[0], mov[0]), min(caixa[1], mov[1]), max(caixa[2], mov[2]), max(caixa[3], mov[3]))
         if not self._dentro_do_curso(caixa):
             return False
         self._mapa_cabecote = self._mapa_saida_para_desenho(desenho, dx, dy)
@@ -6550,7 +6554,7 @@ class MainWindow(QMainWindow):
         if p is None:
             return
         if c.trabalho in (cx.TRABALHO_RODANDO, cx.TRABALHO_PAUSADO):
-            p["ok"] = max(p["ok"], p["base"] + c.trabalho_ok)
+            p["ok"] = max(p["ok"], p["base"] + max(0, c.trabalho_ok - cx.NA_FILA_GRBL))  # "ok" = só entrou na fila
             if time.monotonic() - p["t"] >= 1.0:
                 p["t"] = time.monotonic()
                 self._escrever_progresso()
@@ -6562,7 +6566,7 @@ class MainWindow(QMainWindow):
                 except OSError:
                     pass
         elif c.trabalho == cx.TRABALHO_ERRO:  # parou no meio (reset, queda, Parar): grava o ponto e guarda
-            p["ok"] = max(p["ok"], p["base"] + c.trabalho_ok)
+            p["ok"] = max(p["ok"], p["base"] + max(0, c.trabalho_ok - cx.NA_FILA_GRBL))  # "ok" = só entrou na fila
             self._escrever_progresso()
             self._prog = None
 
@@ -6796,6 +6800,15 @@ class MainWindow(QMainWindow):
                                       "Trabalho enviado à máquina.")
             self._atualizar_maquina()
 
+    def _mostrar_aviso_maquina(self, titulo, texto):
+        """Janela vermelha que fica até o usuário fechar (sem travar o programa nem o envio) + barra de status."""
+        self.statusBar().showMessage(f"⚠ {titulo}")
+        caixa = QMessageBox(QMessageBox.Critical, titulo, texto, QMessageBox.Ok, self)
+        caixa.setWindowModality(Qt.NonModal)
+        caixa.setAttribute(Qt.WA_DeleteOnClose)
+        caixa.show()
+        self.aviso_maquina = (titulo, texto)  # o último, para conferir (e para os testes)
+
     def _atualizar_maquina(self):
         c = self.conexao
         if c is None:
@@ -6805,6 +6818,10 @@ class MainWindow(QMainWindow):
             self._conexao_timer.stop()
         self.btn_connect.setText("Desconectar" if ativo else "Conectar")
         self._avisos_sonoros(c)
+        if c.aviso:  # alarme / reinício / linha recusada: antes só ia para o registro e a máquina "parava do nada"
+            titulo, texto = c.aviso
+            c.aviso = None
+            self._mostrar_aviso_maquina(titulo, texto)
         pos = c.posicao if ativo else None
         if pos is not None:  # mostra o cabeçote na mesa (trabalho -> desenho; a conta é a mesma nos dois sentidos)
             W, H = gc.area(gc.PERFIL)
@@ -6921,7 +6938,13 @@ class MainWindow(QMainWindow):
         if not c or not c.info.config:
             return False
         rel = {"lido_em": datetime.now().isoformat(timespec="seconds"), "porta": getattr(c.tr, "nome", ""),
-               "estado": c.status.estado if c.status else None, "avisos": c.info.avisos(), **c.info.resumo()}
+               "estado": c.status.estado if c.status else None, "avisos": c.info.avisos(), **c.info.resumo(),
+               "redblack": __version__, "reinicios_do_controlador": c.reinicios,
+               "trabalho": {"estado": c.trabalho, "linhas": len(c._job), "confirmadas": c.trabalho_ok,
+                            "referencias_no_meio": getattr(c, "referencias_no_trabalho", 0)},
+               "origem_wco": list(c.wco), "posicao_trabalho": c.posicao,
+               # o que levou ao alarme/parada: o fim do registro, sem os status periódicos
+               "registro": [f"{s} {t}" for s, t in c.log if not (s == "←" and t.startswith("<"))][-300:]}
         try:
             gc.salvar(path, json.dumps(rel, ensure_ascii=False, indent=1) + "\n")
         except OSError as e:

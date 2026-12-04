@@ -82,7 +82,7 @@ class RasterEscalaTest(unittest.TestCase):
         st = gc.estado_ate(L, 8)
         self.assertEqual((st["x"], st["y"], st["f"], st["s"], st["laser"], st["ar"]), (20, 20, 1200, 300, "M4", True))
         r = gc.retomar_de(L, 7)
-        self.assertEqual(r[:7], ["G21", "G90", "M5", "M8", "G0 X20.000 Y10.000", "M4 S300", "G1 F1200"])
+        self.assertEqual(r[:7], ["G21", "G90", "M5", "M8", "G0 X20.000 Y10.000", "M4 S300", "G0 F1200"])  # G0: não acende parado
         self.assertEqual(r[7:], L[7:])  # o resto igual, termina com M2 do original
         trecho = gc.retomar_de(L, 6, 8)
         self.assertEqual(trecho[-3:], ["M5", "M9", "M2"])  # trecho no meio: desliga laser e ar no fim

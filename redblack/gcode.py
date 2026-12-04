@@ -364,6 +364,30 @@ def deslocar(texto: str, dx: float, dy: float) -> str:
     return "\n".join(out) + "\n"
 
 
+def voltar_para(texto: str, x: float, y: float) -> str:
+    """Troca a volta final (o G0 depois do último G1) por uma ida a (x, y). "Começar daqui": a volta ao canto de origem,
+    deslocada junto com o trabalho, podia cair fora da mesa e bater no batente. Sem volta final, não muda nada."""
+    linhas = texto.splitlines()
+    cmd = [ln.split(";", 1)[0].split() for ln in linhas]
+    ult_g1 = max((k for k, p in enumerate(cmd) if p and p[0] == "G1"), default=-1)
+    g0 = [k for k, p in enumerate(cmd) if p and p[0] == "G0" and k > ult_g1]
+    if not g0:
+        return texto
+    linhas[g0[-1]] = f"G0 X{_n(x, 3)} Y{_n(y, 3)} ; volta para onde o trabalho começou"
+    return "\n".join(linhas) + "\n"
+
+
+def caixa_movimentos(texto: str):
+    """(x0, y0, x1, y1) de TODO ponto onde o cabeçote vai, com ou sem laser (None se não há movimento)."""
+    xs, ys = [], []
+    for ln in texto.splitlines():
+        p = ln.split(";", 1)[0]
+        if p.split(" ", 1)[0] in ("G0", "G1"):
+            for letra, v in _XY.findall(p):
+                (xs if letra == "X" else ys).append(float(v))
+    return (min(xs), min(ys), max(xs), max(ys)) if xs and ys else None
+
+
 def ar_no_trabalho_todo(texto: str) -> str:
     """Air assist ligado do começo ao fim (M8 antes do primeiro movimento, M9 só no fim), em qualquer camada."""
     linhas = [ln for ln in texto.splitlines() if ln.split(";", 1)[0].strip() not in ("M8", "M9")]
@@ -373,6 +397,40 @@ def ar_no_trabalho_todo(texto: str) -> str:
     fim = max((k for k, c in enumerate(linhas) if c.split(";", 1)[0].strip() == "M2"), default=len(linhas))
     linhas.insert(fim, "M9 ; air assist desligado")
     return chr(10).join(linhas) + chr(10)
+
+
+_MOV = re.compile(r"^(G[01])((?: [XYSF]-?\d+(?:\.\d+)?)+)$")
+
+
+def compactar(linhas):
+    """Mesmo trabalho com menos bytes no cabo (gravação em cinza a 2000 mm/min manda ~330 linhas/s e o USB a 115200
+    não acompanhava: a máquina parava e esperava). Sem espaços, sem zeros à direita e sem o eixo que não mudou.
+    O G0/G1 fica sempre (o $H no meio do trabalho não muda o modo). Deslocamento sem laser (G0 ou S0) leva X e Y
+    sempre: é onde o trabalho pode parar para referenciar, e depois do $H a máquina não está mais no último ponto."""
+    out, ult = [], {"X": None, "Y": None}
+    for ln in linhas:
+        m = _MOV.match(ln)
+        if not m:
+            if "X" in ln or "Y" in ln:  # outro comando que mexe na posição: não confiar no último X/Y
+                ult = {"X": None, "Y": None}
+            out.append(ln)
+            continue
+        palavras = m.group(2).split()
+        completo = m.group(1) == "G0" or "S0" in palavras
+        partes = [m.group(1)]
+        for p in palavras:
+            letra, v = p[0], p[1:]
+            if "." in v:
+                v = v.rstrip("0").rstrip(".")
+            if v in ("", "-", "-0"):
+                v = "0"
+            if letra in ult:
+                if v == ult[letra] and not completo:
+                    continue
+                ult[letra] = v
+            partes.append(letra + v)
+        out.append("".join(partes))
+    return out
 
 
 _PALAVRA = re.compile(r"([GMXYFS])(-?\d+(?:\.\d+)?)")
@@ -420,7 +478,9 @@ def retomar_de(linhas, k, fim=None):
     if st["laser"] in ("M3", "M4"):
         out.append(f"{st['laser']} S{st['s']:g}")
     if st["f"]:
-        out.append(f"G{st['mov']} F{st['f']:g}")
+        # G0, não G1: "G1 F" sem eixos com M3 armado acende o laser parado (é como a mira funciona) e queima o ponto
+        # de retomada. As linhas do trabalho sempre trazem G0/G1, então o modo G0 aqui não muda nada depois.
+        out.append(f"G0 F{st['f']:g}")
     out += list(linhas[k:fim])
     if fim < len(linhas) or not any(ln.split()[0] in ("M2", "M30") for ln in linhas[k:fim] if ln):
         out += ["M5", "M9", "M2"]

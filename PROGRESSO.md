@@ -826,3 +826,43 @@ laser desligado.
     sem laser (G0 ou G1 com S0), espera a máquina ficar Idle, manda $H, rearma o laser (M3/M4 sem S: o S modal
     continua) e segue da mesma linha. A origem G54 fica no controlador, então as coordenadas continuam valendo.
     Erro/alarme no $H para o trabalho (reset) e dá para "Retomar interrompido". Teste: ReferenciaNoTrabalhoTest.
+- Versão 0.58.1 — "referenciar a cada 10 min" nunca disparava na máquina: o tempo era a soma dos dt de 50 ms do
+  timer da tela, que atrasa muito com trabalho grande (os 10 min viravam horas). Agora conta pelo relógio real
+  (time.monotonic). Teste: test_conta_tempo_real_com_tela_lenta.
+- Versão 0.58.2 — gravação deslocou na 2ª passada (porta-chaves Stifany, ~10 min): o "referenciar a cada 10 min"
+  só é seguro se a posição da máquina já era a real. Se ela só foi desbloqueada ($X) sem $H, o 0,0 da máquina é onde
+  ela ligou, e o $H no meio muda tudo de lugar. Agora a conexão guarda `referenciada` ($H ok; zera em reinício e
+  alarme) e, sem ela, o trabalho roda sem referenciar no meio (aviso no registro). Teste:
+  test_sem_referencia_antes_nao_referencia_no_meio.
+- Versão 0.58.3 — o dono confirmou que tinha referenciado antes e que o deslocamento foi no Y (eixo bom). Proteção
+  contra firmware que apaga a origem (G54) no $H: antes do $H no meio do trabalho guarda o WCO do último status e,
+  depois do $H, regrava com G10 L2 P1 X.. Y.. antes de rearmar o laser. O simulador ganhou `zera_origem_no_home`
+  para o teste (test_referencia_no_meio_e_continua agora usa origem fora do home e esse firmware).
+- Versão 0.58.4 — "maquina parou sozinha.json" veio só com Alarm e as configurações (sem o código do alarme). O
+  relatório da máquina agora traz versão, reinícios do controlador, estado do trabalho (linhas/confirmadas/
+  referências), WCO, posição e o fim do registro da conexão (300 linhas, sem os status periódicos).
+- Versão 0.59.0 — gravação de foto "travava" (ex.: Natal 340 mm em cinza, varredura em Y). Revisão com os agentes do
+  ECC (python-reviewer + silent-failure-hunter):
+  - Envio compactado (`gcode.compactar`, usado só no cabo; o arquivo salvo continua legível): sem espaços, sem zeros à
+    direita e sem o eixo que não mudou; G0/G1 sempre; G0 e S0 levam X e Y (ponto de referenciar). Natal: 25,5 → 14,6
+    bytes/linha (−43 %), cabo a 333 linhas/s de 74 % → 42 %.
+  - Tela de corte: a trilha verde era um QPainterPath com milhões de trechos redesenhado a cada 50 ms (cada vez mais
+    pesado; o envio perdia o ritmo). Agora é uma imagem da mesa (4 px/mm) pintada uma vez por trecho.
+  - Segurança: thread da serial não morre calada (erro vira FALHA); `_falha` marca o trabalho como interrompido e tenta
+    o reset; PARAR que não chega à máquina vira FALHA com aviso para desligar pela chave; trabalho recusado com $32=0;
+    `retomar_de` usa "G0 F" (o "G1 F" acendia o laser parado no ponto de retomada).
+- Versão 0.59.1 — continuação da revisão ECC:
+  - "Começar daqui": a volta final ia para o canto de origem deslocado (podia sair da mesa e bater no batente); agora
+    volta para onde o trabalho começou (`gcode.voltar_para`) e a conferência do curso inclui os deslocamentos sem laser
+    (`gcode.caixa_movimentos`).
+  - Retomar depois de queda/Parar: o ponto salvo recua `NA_FILA_GRBL` (16) linhas — "ok" é só "entrou na fila do
+    GRBL"; antes ficava um buraco sem gravar.
+  - .rbl com dado de tipo errado / número gigante: `ProjetoInvalido` com mensagem em vez de fechar o programa.
+  - Iniciar só com a máquina parada (recusa Hold/Door/Check/Sleep); $X automático depois do Parar só no ALARM:3
+    (alarme de fim de curso espera o usuário); "Sem resposta" não dispara enquanto a máquina ainda anda (M5/M8 depois de
+    jog longo); imagem gigante sem memória vira mensagem.
+- Versão 0.59.2 — "a máquina dava alarme e travava sem nenhum aviso nem o motivo": alarme, reinício da placa e linha
+  recusada agora viram `Conexao.aviso` (título + o que fazer, em português; `grbl.ALARMES` com os códigos 1–10 do
+  GRBL 1.1) e a tela abre uma janela vermelha não-modal + barra de status. Reinício sozinho no meio do trabalho
+  (energia/USB/interferência) é separado do reset do próprio programa (`_reset_nosso`); status "Alarm" sem a linha
+  ALARM:n também para o trabalho e avisa. O Parar do usuário (ALARM:3) não gera aviso.

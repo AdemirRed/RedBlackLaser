@@ -432,6 +432,15 @@ def load_full(path: str):
         raise ProjetoInvalido(f"Arquivo corrompido (JSON inválido na linha {e.lineno}).") from e
     except RecursionError as e:  # JSON forjado com aninhamento extremo
         raise ProjetoInvalido("Arquivo com estrutura aninhada demais.") from e
-    objs = from_dict(d)
-    return (objs, layers_from_dict(d), variaveis_from_dict(d), gabarito_from_dict(d), ancoras_from_dict(d, len(objs)),
-            bloqueados_from_dict(d, len(objs)), notas_from_dict(d), paginas_from_dict(d))
+    except ValueError as e:  # número com milhares de dígitos (o json recusa com ValueError, não JSONDecodeError)
+        raise ProjetoInvalido(f"Arquivo corrompido: {e}") from e
+    try:
+        objs = from_dict(d)
+        return (objs, layers_from_dict(d), variaveis_from_dict(d), gabarito_from_dict(d),
+                ancoras_from_dict(d, len(objs)), bloqueados_from_dict(d, len(objs)), notas_from_dict(d),
+                paginas_from_dict(d))
+    except ProjetoInvalido:
+        raise
+    except (TypeError, KeyError, IndexError, ValueError, OverflowError, AttributeError, RecursionError) as e:
+        # campo com tipo errado (lista onde devia ser texto, número enorme...): mensagem em vez de fechar o programa
+        raise ProjetoInvalido(f"Arquivo com dado inválido ({type(e).__name__}: {e}).") from e

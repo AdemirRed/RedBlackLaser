@@ -221,3 +221,62 @@ class JanelaTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompactarTest(unittest.TestCase):
+    """Envio pelo cabo: linhas mais curtas, mesmo resultado na máquina."""
+
+    LINHAS = ["G21", "G90", "M4 S0", "G0 X17.850 Y297.799", "G1 X17.850 Y297.899 S302 F2000",
+              "G1 X17.850 Y298.199 S303", "G1 X17.850 Y298.299 S302", "G0 X17.950 Y298.399",
+              "G1 X17.950 Y298.299 S303", "G1 X18.050 Y81.797 S0", "G1 X18.050 Y81.897 S301",
+              "G1 X-0.000 Y5.000", "M5", "M2"]
+
+    def test_mais_curto_e_mesmo_estado_em_cada_linha(self):
+        comp = gc.compactar(self.LINHAS)
+        self.assertEqual(len(comp), len(self.LINHAS))
+        self.assertLess(sum(map(len, comp)), 0.7 * sum(map(len, self.LINHAS)))
+        for k in range(len(self.LINHAS) + 1):
+            self.assertEqual(gc.estado_ate(self.LINHAS, k), gc.estado_ate(comp, k), k)
+
+    def test_exemplos(self):
+        comp = gc.compactar(self.LINHAS)
+        self.assertEqual(comp[5], "G1Y298.199S303")  # X igual: fica de fora
+        self.assertEqual(comp[3], "G0X17.85Y297.799")  # G0 leva X e Y sempre
+        self.assertEqual(comp[9], "G1X18.05Y81.797S0")  # S0 = ponto onde pode referenciar: X e Y sempre
+        self.assertEqual(comp[11], "G1X0Y5")
+        self.assertEqual(comp[2], "M4 S0")  # o resto não muda
+
+    def test_comando_que_mexe_na_posicao_zera_o_ultimo_xy(self):
+        comp = gc.compactar(["G1 X1.000 Y2.000 S5 F100", "G10 L20 P1 X0 Y0", "G1 X1.000 Y3.000 S5"])
+        self.assertEqual(comp[2], "G1X1Y3S5")
+
+
+class ComecarDaquiTest(unittest.TestCase):
+    TXT = "G21\nG90\nM4 S0\nG0 X10.000 Y10.000\nG1 X20.000 Y10.000 S500 F1000\nG0 X-40.000 Y-30.000\nM5\nM2\n"
+
+    def test_volta_final_para_onde_comecou(self):
+        t = gc.voltar_para(self.TXT, 10, 10)
+        self.assertIn("G0 X10.000 Y10.000 ; volta", t)
+        self.assertNotIn("X-40", t)
+        self.assertEqual(gc.caixa_movimentos(t), (10.0, 10.0, 20.0, 10.0))
+
+    def test_sem_volta_final_nao_mexe(self):
+        t = "G21\nG90\nG0 X1.000 Y1.000\nG1 X2.000 Y1.000 S5 F100\nM5\nM2\n"
+        self.assertEqual(gc.voltar_para(t, 0, 0), t)  # o G0 do começo não é a volta
+
+    def test_caixa_inclui_deslocamento_sem_laser(self):
+        self.assertEqual(gc.caixa_movimentos(self.TXT), (-40.0, -30.0, 20.0, 10.0))
+
+
+class ProjetoQuebradoTest(unittest.TestCase):
+    def test_dado_com_tipo_errado_vira_mensagem(self):
+        from redblack import projeto as pj
+        for conteudo in ('{"formato": "redblack", "versao": 5, "objetos": [{"tipo": "vetor", "caminho": [[["x"], 1, 2]]}]}',
+                         '{"objetos": [{"tipo": "vetor", "caminho": [["M", 1' + "0" * 5000 + ', 2]]}]}'):
+            with tempfile.NamedTemporaryFile("w", suffix=".rbl", delete=False, encoding="utf-8") as f:
+                f.write(conteudo)
+            try:
+                with self.assertRaises(pj.ProjetoInvalido):
+                    pj.load_full(f.name)
+            finally:
+                os.remove(f.name)

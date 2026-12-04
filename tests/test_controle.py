@@ -178,6 +178,13 @@ class ReferenciaNoTrabalhoTest(unittest.TestCase):
         c.habilitar_controle(True)
         c.desbloquear()
         rodar(c, 0.5)
+        c.homing()  # só referencia no meio se a posição já é a real
+        rodar(c, 5.0)
+        self.assertTrue(c.referenciada)
+        c.definir_origem(-50.0, -40.0)  # origem do trabalho fora do home: G54 = (50, 40)
+        rodar(c, 1.0)
+        self.assertEqual(sim.wco, (50.0, 40.0))
+        sim.zera_origem_no_home = True  # o pior caso: firmware que apaga o G54 a cada $H
         linhas = ["G21", "G90", "M4 S0"]
         for i in range(60):  # 60 riscos de 20 mm a 1200 mm/min (1 s cada): mais que o planejador do GRBL guarda
             linhas += [f"G0 X10 Y{i + 1}", f"G1 X30 Y{i + 1} S500 F1200"]
@@ -189,10 +196,46 @@ class ReferenciaNoTrabalhoTest(unittest.TestCase):
         self.assertGreaterEqual(c.referencias_no_trabalho, 2)
         depois = bytes(b for b in tr.escrito[escrito_antes:] if b != ord("?")).split(b"\n")  # "?" = status no meio
         i_h = depois.index(b"$H")
-        self.assertEqual(depois[i_h + 1], b"M4")              # rearma o laser logo depois do $H
+        self.assertEqual(depois[i_h + 1], b"G10 L2 P1 X50.000 Y40.000")  # regrava a origem de antes do $H
+        self.assertEqual(depois[i_h + 2], b"M4")              # rearma o laser
         self.assertTrue(depois[i_h - 1].startswith(b"G1"))    # parou depois de um risco
-        self.assertTrue(depois[i_h + 2].startswith(b"G0"))    # e volta por um deslocamento sem laser
-        self.assertEqual(sum(ln.startswith(b"G1 X30") for ln in depois), 60)  # nada pulado nem repetido
+        self.assertTrue(depois[i_h + 3].startswith(b"G0"))    # e volta por um deslocamento sem laser
+        self.assertEqual(sim.wco, (50.0, 40.0))               # a gravação não mudou de lugar
+        self.assertEqual(sum(ln.startswith(b"G1X30") for ln in depois), 60)  # nada pulado nem repetido (cabo: compacto)
+
+    def test_conta_tempo_real_com_tela_lenta(self):
+        """Tela ocupada: o tick chega a cada 2 s de relógio, mas diz dt=0,05. Tem que referenciar pelo tempo real."""
+        from unittest import mock
+        sim, tr, c = conectar({22: 1})
+        c.habilitar_controle(True)
+        c.desbloquear()
+        rodar(c, 0.5)
+        c.homing()  # só referencia no meio se a posição já é a real
+        rodar(c, 5.0)
+        self.assertTrue(c.referenciada)
+        c.iniciar_trabalho("".join(f"G0 X10 Y{i}\nG1 X30 Y{i} S500 F1200\n" for i in range(1, 60)),
+                           referenciar_a_cada_s=10.0)
+        relogio = [1000.0]
+        with mock.patch.object(cx.time, "monotonic", lambda: relogio[0]):
+            for _ in range(10):  # 10 ticks "lentos" = 20 s reais, só 0,5 s somando dt
+                relogio[0] += 2.0
+                c.tick(0.05)
+        self.assertGreaterEqual(c._reref_t, 10.0)
+
+    def test_sem_referencia_antes_nao_referencia_no_meio(self):
+        """Só desbloqueada ($X), a posição é a de onde ligou: um $H no meio deslocaria o resto da gravação."""
+        sim, tr, c = conectar({22: 1})
+        c.habilitar_controle(True)
+        c.desbloquear()
+        rodar(c, 0.5)
+        self.assertFalse(c.referenciada)
+        c.iniciar_trabalho("".join(f"G0 X10 Y{i}\nG1 X30 Y{i} S500 F1200\n" for i in range(1, 40)),
+                           referenciar_a_cada_s=5.0)
+        escrito_antes = len(tr.escrito)
+        rodar(c, 80.0)
+        self.assertEqual(c.trabalho, cx.TRABALHO_FIM)
+        self.assertNotIn(b"$H", bytes(tr.escrito[escrito_antes:]))
+        self.assertEqual(c.referencias_no_trabalho, 0)
 
     def test_sem_fim_de_curso_recusa(self):
         sim, tr, c = conectar()
@@ -203,3 +246,46 @@ class ReferenciaNoTrabalhoTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AvisoNaTelaTest(unittest.TestCase):
+    """Alarme / reinício no meio do trabalho viram aviso com o motivo (antes a máquina "parava do nada")."""
+
+    def _trabalhando(self):
+        sim, tr, c = conectar()
+        c.habilitar_controle(True)
+        c.desbloquear()
+        rodar(c, 0.5)
+        linhas = ["G21", "G90", "M4 S0"] + [f"G1 X{10 + i} Y10 S500 F600" for i in range(40)] + ["M5"]
+        c.iniciar_trabalho("\n".join(linhas) + "\n")
+        rodar(c, 1.0)
+        self.assertEqual(c.trabalho, cx.TRABALHO_RODANDO)
+        c.aviso = None
+        return c
+
+    def test_alarme_com_codigo_explica_o_motivo(self):
+        c = self._trabalhando()
+        c._receber("ALARM:1")
+        self.assertEqual(c.trabalho, cx.TRABALHO_ERRO)
+        self.assertIn("ALARME 1", c.aviso[0])
+        self.assertIn("Fim de curso", c.aviso[0])
+        self.assertIn("Retomar interrompido", c.aviso[1])
+
+    def test_placa_reiniciou_sozinha(self):
+        c = self._trabalhando()
+        c._receber("Grbl 1.1h ['$' for help]")
+        self.assertEqual(c.trabalho, cx.TRABALHO_ERRO)
+        self.assertIn("REINICIOU", c.aviso[0])
+
+    def test_alarme_sem_codigo_no_status(self):
+        c = self._trabalhando()
+        c._receber("<Alarm|MPos:10.000,10.000,0.000|FS:0,0>")
+        self.assertEqual(c.trabalho, cx.TRABALHO_ERRO)
+        self.assertIn("ALARME", c.aviso[0])
+
+    def test_parar_do_usuario_nao_vira_aviso(self):
+        c = self._trabalhando()
+        c.parar()
+        c._receber("ALARM:3")
+        c._receber("Grbl 1.1h ['$' for help]")
+        self.assertIsNone(c.aviso)

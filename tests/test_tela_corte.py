@@ -71,6 +71,33 @@ class TelaCorteTest(unittest.TestCase):
         self.assertEqual({d.objectName() for d in w.docks if d.isVisible()}, visiveis)
         self.assertFalse(w.act_tela_corte.isChecked())
 
+    def test_trilha_de_foto_nao_pesa_a_tela(self):
+        """Foto = milhões de trechos: cada pintura custa o mesmo no começo e depois de 400 mil trechos."""
+        import time
+        from PySide6.QtCore import QPointF
+        v = self.w.tela_corte.vista
+        v.mostrar_mesa(QRectF(0, 0, 400, 410))
+        v.resize(800, 800)
+        v.limpar_trilha()
+
+        def pintar():
+            t = time.perf_counter()
+            v.viewport().grab()
+            return time.perf_counter() - t
+
+        def lote(y0):
+            return [(QPointF(10 + i * 0.1, y0 + k * 0.1), QPointF(10.1 + i * 0.1, y0 + k * 0.1))
+                    for k in range(20) for i in range(1000)]
+        v.adicionar_trilha(lote(10))
+        t1 = min(pintar() for _ in range(3))
+        for j in range(20):
+            v.adicionar_trilha(lote(20 + j * 2))
+        t2 = min(pintar() for _ in range(3))
+        self.assertLess(t2, t1 * 3 + 0.02)
+        img = v.trilha
+        self.assertNotEqual(img.pixelColor(int(50 * 4), int(10.5 * 4)).alpha(), 0)  # pintou onde passou
+        self.assertEqual(img.pixelColor(int(300 * 4), int(300 * 4)).alpha(), 0)    # e só ali
+
     def test_sem_abrir_sozinha(self):
         self.w.settings.setValue("tela_corte_auto", False)
         self.conectar()

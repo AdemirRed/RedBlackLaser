@@ -185,6 +185,8 @@ class SimuladorGrbl:
         if line == "$H":
             if not self.config[22]:
                 return "error:5"
+            if getattr(self, "zera_origem_no_home", False):  # imita firmware que apaga o G54 no $H
+                self.wco, self._wco_mudou = (0.0, 0.0), True
             dist = math.hypot(*self.pos)
             self.homing_restante = dist / (self.config[25] / 60) if dist else 0.0
             self._concluir_homing_se_pronto()  # o "ok" sai quando o homing termina

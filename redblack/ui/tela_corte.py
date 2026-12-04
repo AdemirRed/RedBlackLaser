@@ -6,11 +6,13 @@ G-code congelado na hora do Iniciar: a mudança só vale ao começar de novo).
 import datetime
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QRegion
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QRegion
 from PySide6.QtWidgets import (QFrame, QGraphicsView, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
 from .. import tempo_trabalho as tt
+
+PX_TRILHA = 4  # pixels por mm na imagem da trilha (mesa de 400 mm = 1600 px, ~10 MB)
 
 
 class VistaCorte(QGraphicsView):
@@ -25,7 +27,7 @@ class VistaCorte(QGraphicsView):
         self.setFrameShape(QFrame.NoFrame)
         self.mesa = QRectF(0, 0, 400, 400)
         self.cabecote, self.laser = None, False
-        self.trilha = QPainterPath()
+        self.trilha, self._trilha_mesa = None, QRectF()  # imagem da mesa com o que já foi feito (ver adicionar_trilha)
 
     def mostrar_mesa(self, mesa: QRectF):
         self.mesa = QRectF(mesa)
@@ -36,19 +38,29 @@ class VistaCorte(QGraphicsView):
         self.fitInView(self.mesa.adjusted(-8, -8, 8, 8), Qt.KeepAspectRatio)
 
     def limpar_trilha(self):
-        self.trilha = QPainterPath()
+        self.trilha = None
         self.viewport().update()
 
     def adicionar_trilha(self, segmentos):
-        """Trechos já feitos COM laser (tirados do próprio G-code, na ordem): ficam verdes."""
+        """Trechos já feitos COM laser (tirados do próprio G-code, na ordem): ficam verdes.
+        Pintados UMA vez numa imagem da mesa: um caminho com milhões de trechos (gravação de foto) era redesenhado
+        inteiro a cada 50 ms, a tela ficava cada vez mais pesada e o envio para a máquina perdia o ritmo."""
         if not segmentos:
             return
+        if self.trilha is None or self._trilha_mesa != self.mesa:
+            self._trilha_mesa = QRectF(self.mesa)
+            self.trilha = QImage(max(1, int(self.mesa.width() * PX_TRILHA)), max(1, int(self.mesa.height() * PX_TRILHA)),
+                                 QImage.Format_ARGB32_Premultiplied)
+            self.trilha.fill(Qt.transparent)
+        pt = QPainter(self.trilha)
+        pt.scale(PX_TRILHA, PX_TRILHA)
+        pt.translate(-self.mesa.x(), -self.mesa.y())
+        pt.setPen(QPen(QColor(30, 170, 60), 0.6))
         caixa = QRectF()
         for a, b in segmentos:
-            if self.trilha.elementCount() == 0 or self.trilha.currentPosition() != a:
-                self.trilha.moveTo(a)
-            self.trilha.lineTo(b)
+            pt.drawLine(a, b)
             caixa = caixa.united(QRectF(a, b).normalized())
+        pt.end()
         r = self.mapFromScene(caixa).boundingRect().adjusted(-4, -4, 4, 4)
         self.viewport().update(r)
 
@@ -68,12 +80,11 @@ class VistaCorte(QGraphicsView):
         p.fillRect(self.mesa, QColor("#f3e3c3"))
 
     def drawForeground(self, p, rect):
-        if not self.trilha.isEmpty():
-            pen = QPen(QColor(30, 170, 60, 200), 3)
-            pen.setCosmetic(True)
-            p.setPen(pen)
-            p.setBrush(Qt.NoBrush)
-            p.drawPath(self.trilha)
+        if self.trilha is not None:
+            p.save()
+            p.setOpacity(0.8)
+            p.drawImage(self._trilha_mesa, self.trilha)
+            p.restore()
         if self.cabecote is not None:
             esc = self.transform().m11() or 1.0
             c, raio = self.cabecote, 10 / esc

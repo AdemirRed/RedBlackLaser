@@ -24,6 +24,39 @@ class Status:
         return self.estado.startswith("Alarm")
 
 
+# Códigos de alarme do GRBL 1.1 (o firmware só manda "ALARM:n"): o que aconteceu e o que fazer, para a tela.
+ALARMES = {
+    1: ("Fim de curso acionado durante o movimento",
+        "Um fim de curso foi tocado no meio do trabalho (ou a interferência do motor/laser disparou o sensor). "
+        "A posição foi perdida. Confira se nada bateu, clique em Desbloquear e Referenciar ($H) antes de continuar."),
+    2: ("Movimento passaria do curso da máquina",
+        "O trabalho ia sair da área da mesa (limite por software, $130/$131). Nada foi feito fora. Confira a posição "
+        "do desenho e a origem (começar daqui / origem do trabalho), Desbloqueie e mande de novo."),
+    3: ("Reset durante o movimento",
+        "A máquina recebeu um reset andando (botão Parar ou reset da placa). A posição pode ter se perdido: "
+        "Desbloqueie e Referencie antes de continuar."),
+    4: ("Sonda já acionada", "A sonda (probe) estava acionada antes de começar."),
+    5: ("Sonda não tocou", "A sonda (probe) não encontrou contato no curso pedido."),
+    6: ("Referência interrompida", "Houve reset durante o Referenciar ($H). Desbloqueie e referencie de novo."),
+    7: ("Referência: porta aberta", "A porta/tampa de segurança abriu durante o Referenciar."),
+    8: ("Referência: não soltou do fim de curso",
+        "Depois de tocar o fim de curso a máquina não conseguiu se afastar dele. Confira o sensor e o cabo."),
+    9: ("Referência: fim de curso não encontrado",
+        "O cabeçote andou todo o curso e não achou o fim de curso. Confira se o sensor está ligado e funcionando, "
+        "e se a correia/motor não patinou."),
+    10: ("Referência: segundo fim de curso não encontrado", "Máquina com eixo duplo: o segundo sensor não respondeu."),
+}
+
+
+def explicar_alarme(linha: str):
+    """'ALARM:9' -> ('ALARME 9 — título', 'o que fazer'). Código desconhecido: texto genérico."""
+    m = re.match(r"^ALARM:(\d+)", limpar(linha))
+    n = int(m.group(1)) if m else None
+    titulo, texto = ALARMES.get(n, ("Alarme do controlador", "O controlador entrou em alarme e parou. Confira a máquina "
+                                    "e Desbloqueie para continuar."))
+    return (f"ALARME {n} — {titulo}" if n is not None else titulo), texto
+
+
 def limpar(linha: str) -> str:
     return linha.strip()[:MAX_LINHA]
 

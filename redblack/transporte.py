@@ -77,7 +77,11 @@ class TransporteSerial:
                     self._perdida = str(e) or "Conexão perdida."
                 return
             if dados:
-                self.entrada(dados)
+                try:
+                    self.entrada(dados)
+                except Exception as e:  # erro ao tratar a resposta: sem isto a leitura morria calada e o trabalho
+                    self._perdida = f"Erro interno ao ler a máquina: {e!r}"  # congelava com a tela dizendo "rodando"
+                    return
 
     def entrada(self, dados: bytes):
         """Bytes recebidos -> linhas completas (para `ao_linha` ou para a fila)."""
