@@ -114,6 +114,32 @@ class PainelControleTest(unittest.TestCase):
         self.assertFalse(sim.emitindo)
         self.assertTrue(self.w.btn_iniciar.isEnabled())
 
+    def test_contorno_das_pecas_segue_a_borda_sem_os_furos(self):
+        from PySide6.QtGui import QPainterPath
+        p = QPainterPath()
+        p.addRect(QRectF(20, 280, 60, 40))
+        p.addRect(QRectF(40, 290, 10, 10))  # furo: o contorno não passa nele
+        self.w.create_shape(p, "rect")
+        polys = self.w.contornos_do_trabalho()
+        self.assertEqual(len(polys), 1)
+        W, H = gc.area(gc.PERFIL)
+        xs, ys = [x for x, _ in polys[0]], [y for _, y in polys[0]]
+        self.assertAlmostEqual(min(xs), 20, delta=0.01)
+        self.assertAlmostEqual(max(xs), 80, delta=0.01)
+        self.assertAlmostEqual(min(ys), H - 320, delta=0.01)
+        self.conectar()
+        self.w.ask_liberar_controle = lambda: True
+        self.w.btn_controle.setChecked(True)
+        self.assertTrue(self.w.contornar_pecas_trabalho())
+        for _ in range(4000):
+            self.w._tick_conexao()
+            if self.w.conexao.trabalho == cx.TRABALHO_FIM:
+                break
+        sim = self.w.conexao.tr.sim
+        self.assertEqual(self.w.conexao.trabalho, cx.TRABALHO_FIM)
+        self.assertEqual(sim.comprimento_com_laser(), 0.0)
+        self.assertAlmostEqual(sum(s.comprimento for s in sim.trilha if not s.rapido), 200, delta=1)  # só a borda
+
     def test_parar_sempre_disponivel(self):
         self.conectar()
         self.assertTrue(self.w.btn_parar.isEnabled())  # mesmo sem liberar o controle

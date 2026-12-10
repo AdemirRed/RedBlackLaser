@@ -145,6 +145,19 @@ class Conexao:
         self.iniciar_trabalho(texto)
         self._evento(f"Enquadrando com laser fraco ({pct:g} % = S{s}).")
 
+    def contornar_pecas(self, polys, potencia_pct=0.0, feed=3000.0, s_max=1000):
+        """Passa por cima da borda de cada peça (polígonos em mm de máquina). potencia_pct 0 = laser DESLIGADO;
+        > 0 = laser fraco, limitado a POT_MAX_ENQUADRAR %. Vai como mini-trabalho (Pausar/Parar funcionam)."""
+        s = 0
+        if potencia_pct > 0:
+            pct = min(max(float(potencia_pct), 0.1), POT_MAX_ENQUADRAR)
+            s = max(1, round(pct / 100 * s_max))
+        texto = gcode.contorno_pecas(polys, feed, s)
+        if not texto:
+            raise ComandoProibido("Nenhuma peça para contornar.")
+        self.iniciar_trabalho(texto)
+        self._evento(f"Contornando {len(polys)} peça(s)" + (f" com laser fraco (S{s})." if s else " (laser desligado)."))
+
     def parar_jog(self):
         if self.controle and self.estado == CONECTADO:
             self.tr.escrever(bytes([0x85]))

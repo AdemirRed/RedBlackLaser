@@ -105,6 +105,16 @@ def _cruza(p, q) -> bool:
     return st.createStroke(p).intersects(st.createStroke(q))
 
 
+def _dentro(pt, poly) -> bool:
+    """Ponto dentro do polígono (raio par-ímpar)."""
+    x, y = pt
+    d = False
+    for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            d = not d
+    return d
+
+
 def _area_caminho(p) -> float:
     """Área (mm²) do contorno externo: escolhe a peça maior na solda fêmea."""
     return max((abs(sum(a.x() * b.y() - b.x() * a.y() for a, b in zip(q, list(q)[1:] + list(q)[:1]))) / 2
@@ -5404,6 +5414,10 @@ class MainWindow(QMainWindow):
         self.btn_enquadrar = QPushButton(icon("frame"), "Enquadrar")
         self.btn_enquadrar.setToolTip("Contorna a área do trabalho com o laser DESLIGADO, para conferir a posição")
         self.btn_enquadrar.clicked.connect(lambda: self.enquadrar_trabalho())
+        self.btn_contorno_pecas = QPushButton(icon("frame"), "Contorno das peças")
+        self.btn_contorno_pecas.setToolTip("O cabeçote passa pela BORDA de cada peça (laser desligado, ou fraco se "
+                                           "marcado), para ver exatamente onde cada uma vai sair")
+        self.btn_contorno_pecas.clicked.connect(lambda: self.contornar_pecas_trabalho())
         self.btn_origem = QPushButton(icon("origin"), "Definir origem")
         self.btn_origem.setToolTip("A posição atual do cabeçote passa a ser o 0,0 do trabalho")
         self.btn_origem.clicked.connect(lambda: self._comando_maquina(lambda c: c.definir_origem(0, 0),
@@ -5462,7 +5476,8 @@ class MainWindow(QMainWindow):
         self.pot_laser.setAccessibleName("Potência do laser ligado")
         self.pot_laser.setToolTip("Potência do botão Laser ligado (vale na próxima vez que ligar)")
         self.pot_laser.valueChanged.connect(lambda x: self.settings.setValue("pot_laser_ligado", x))
-        for k, b in enumerate((self.btn_home, self.btn_enquadrar, self.btn_origem, self.btn_zerar_origem,
+        for k, b in enumerate((self.btn_home, self.btn_enquadrar, self.btn_contorno_pecas, self.btn_origem,
+                               self.btn_zerar_origem,
                                self.btn_desbloquear, self.btn_mira, self.btn_motores, self.btn_retomar,
                                self.btn_faixa, self.btn_iniciar, self.btn_pausar, self.btn_parar)):
             btns.addWidget(b, k // 3, k % 3)
@@ -5534,7 +5549,7 @@ class MainWindow(QMainWindow):
         self.progresso_trabalho.setTextVisible(True)
         self.progresso_trabalho.setFormat("Nenhum trabalho")
         v.addWidget(self.progresso_trabalho)
-        for b in (self.btn_controle, *self.jog_btns.values(), self.btn_enquadrar, self.btn_origem,
+        for b in (self.btn_controle, *self.jog_btns.values(), self.btn_enquadrar, self.btn_contorno_pecas, self.btn_origem,
                   self.btn_desbloquear, self.btn_iniciar, self.btn_pausar, self.btn_parar, self.btn_ar,
                   self.btn_zerar_origem, self.btn_home, self.btn_retomar, self.btn_faixa, self.btn_mira,
                   self.btn_motores, self.btn_laser):
@@ -6373,6 +6388,56 @@ class MainWindow(QMainWindow):
         return self._comando_maquina(lambda c: c.enquadrar(x0, y0, x1, y1, feed),
                                      "Enquadrando a área do trabalho (laser desligado).")
 
+    def contornos_do_trabalho(self):
+        """Bordas das peças que vão sair (mm da máquina): em camada de linha, os contornos de fora de cada objeto
+        (furos não); em preenchimento/imagem, o retângulo do objeto. Lista vazia se não houver nada."""
+        camadas = {c.id: c for c in self.layers}
+        W, H = gc.area(gc.PERFIL)
+        out = []
+        for snap in self.snaps_saida([s.snapshot() for s in self.canvas.view.shapes()], self.vars):
+            for path, tf, layer, _ in pc.folhas(snap):
+                c = camadas.get(layer) or camadas.get(cm.base_id(layer))
+                if c is None or not c.saida:
+                    continue
+                if c.modo == "linha":
+                    polys = pc.poligonos(path, tf)
+                    polys = [p for p in polys if not any(q is not p and len(q) > 2 and _dentro(p[0], q) for q in polys)]
+                else:
+                    r = tf.mapRect(path.boundingRect())
+                    polys = [[(r.left(), r.top()), (r.right(), r.top()), (r.right(), r.bottom()),
+                              (r.left(), r.bottom()), (r.left(), r.top())]]
+                out += [[gc.doc_para_maquina(x, y, W, H) for x, y in p] for p in polys]
+        return out
+
+    def contornar_pecas_trabalho(self):
+        """Como o Enquadrar, mas o cabeçote passa pela BORDA de cada peça (laser desligado ou fraco)."""
+        if self.rotativo.ativo:
+            self.statusBar().showMessage("Contorno das peças não funciona com o rotativo: use Enquadrar.")
+            return False
+        polys = self.contornos_do_trabalho()
+        if not polys:
+            self.statusBar().showMessage("Contorno das peças: nada para gravar (camadas com Saída ligada).")
+            return False
+        xs = [x for p in polys for x, _ in p]
+        ys = [y for p in polys for _, y in p]
+        caixa = (min(xs), min(ys), max(xs), max(ys))
+        c = self.conexao
+        if self._comecar_daqui():  # o canto do trabalho vai para onde o cabeçote está (igual ao Iniciar)
+            pos = c.posicao if c is not None else None
+            if pos is None:
+                self.statusBar().showMessage("Posição do cabeçote ainda desconhecida; espere um instante.")
+                return False
+            dx, dy = pos[0] - caixa[0], pos[1] - caixa[1]
+            polys = [[(x + dx, y + dy) for x, y in p] for p in polys]
+            caixa = (caixa[0] + dx, caixa[1] + dy, caixa[2] + dx, caixa[3] + dy)
+        if c is not None and not self._dentro_do_curso(caixa):
+            return False
+        pct = self.pot_enquadrar.value() if self.chk_laser_fraco.isChecked() else 0.0
+        return self._comando_maquina(
+            lambda c: c.contornar_pecas(polys, pct, self._vel_movimento(), gc.PERFIL.s_max),
+            f"Contornando a borda de {len(polys)} peça(s) "
+            + (f"com laser fraco ({pct:g} %).".replace(".", ",") if pct else "(laser desligado)."))
+
     def ask_confirmar_trabalho(self, info, caixa):
         x0, y0, x1, y1 = caixa
         r = QMessageBox.warning(
@@ -6836,7 +6901,7 @@ class MainWindow(QMainWindow):
             self.canvas.view.definir_cabecote(None)
         livre = ativo and c.estado == cx.CONECTADO and c.controle
         rodando = c.trabalho in (cx.TRABALHO_RODANDO, cx.TRABALHO_PAUSADO)
-        for b in (*self.jog_btns.values(), self.btn_enquadrar, self.btn_origem, self.btn_desbloquear, self.btn_ar,
+        for b in (*self.jog_btns.values(), self.btn_enquadrar, self.btn_contorno_pecas, self.btn_origem, self.btn_desbloquear, self.btn_ar,
                   self.btn_zerar_origem, self.btn_home, self.btn_faixa, self.btn_mira, self.btn_motores,
                   self.btn_laser):
             b.setEnabled(livre and not rodando)

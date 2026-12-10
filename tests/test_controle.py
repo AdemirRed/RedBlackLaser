@@ -35,6 +35,27 @@ class ControleTest(unittest.TestCase):
         self.assertEqual(self.sim.comprimento_com_laser(), 0.0)  # enquadrar nunca liga o laser
         self.assertTrue(all(s.potencia == 0 for s in self.sim.trilha))
 
+    def test_contorno_das_pecas_passa_pela_borda(self):
+        self.c.habilitar_controle(True)
+        tri = [(10, 10), (50, 10), (30, 40), (10, 10)]
+        quad = [(60, 10), (80, 10), (80, 30), (60, 30), (60, 10)]
+        self.c.contornar_pecas([quad, tri], 0, 6000)  # laser desligado
+        for _ in range(400):
+            self.c.tick(0.05)
+            if self.c.trabalho != cx.TRABALHO_RODANDO:
+                break
+        self.assertEqual(self.c.trabalho, cx.TRABALHO_FIM)
+        self.assertEqual(self.sim.comprimento_com_laser(), 0.0)
+        fins = {(round(s.destino[0], 2), round(s.destino[1], 2)) for s in self.sim.trilha}
+        self.assertTrue({(50.0, 10.0), (30.0, 40.0), (80.0, 30.0), (60.0, 30.0)} <= fins)  # passou nos cantos
+        self.c.contornar_pecas([tri], potencia_pct=50, feed=6000, s_max=1000)  # pediu 50 %: limita a 5 %
+        self.assertIn("M4 S50", self.c._job)
+
+    def test_contorno_das_pecas_vazio_recusa(self):
+        self.c.habilitar_controle(True)
+        with self.assertRaises(cx.ComandoProibido):
+            self.c.contornar_pecas([], 0)
+
     def test_comandos_fora_da_lista_recusados(self):
         self.c.habilitar_controle(True)
         with self.assertRaises(cx.ComandoProibido):

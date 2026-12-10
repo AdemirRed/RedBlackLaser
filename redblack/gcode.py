@@ -100,6 +100,29 @@ def doc_para_maquina(x: float, y: float, W: float, H: float) -> tuple[float, flo
     return (W - x if g.ORIGEM.endswith("dir") else x, y if g.ORIGEM.startswith("sup") else H - y)
 
 
+def contorno_pecas(polys, feed: float, s: int = 0, passo_min: float = 0.3) -> str:
+    """G-code que passa por cima da BORDA de cada peça (polígonos em mm da máquina), para ver onde cada uma fica.
+    s = 0: laser desligado (M5, só movimento); s > 0: laser fraco em M4. Peças na ordem do vizinho mais perto;
+    pontos a menos de `passo_min` mm do anterior são pulados (curvas densas viram menos linhas)."""
+    restantes = [p for p in polys if len(p) >= 2]
+    if not restantes:
+        return ""
+    linhas = ["G21", "G90", f"M4 S{int(s)}" if s > 0 else "M5", f"G1 F{feed:.0f}"]
+    pos = (0.0, 0.0)
+    while restantes:
+        k = min(range(len(restantes)), key=lambda i: math.dist(pos, restantes[i][0]))
+        p = restantes.pop(k)
+        linhas.append(f"G0 X{_n(p[0][0], 3)} Y{_n(p[0][1], 3)}")
+        ult = p[0]
+        for q in p[1:-1]:
+            if math.dist(ult, q) >= passo_min:
+                linhas.append(f"G1 X{_n(q[0], 3)} Y{_n(q[1], 3)}")
+                ult = q
+        linhas.append(f"G1 X{_n(p[-1][0], 3)} Y{_n(p[-1][1], 3)}")
+        pos = p[-1]
+    return "\n".join(linhas + ["M5 S0"]) + "\n"
+
+
 def _n(v: float, casas: int) -> str:
     s = f"{v:.{casas}f}"
     return "0." + "0" * casas if s.lstrip("-").strip("0.") == "" else s  # nunca "-0.000"

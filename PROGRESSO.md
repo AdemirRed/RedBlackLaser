@@ -866,3 +866,8 @@ laser desligado.
   GRBL 1.1) e a tela abre uma janela vermelha não-modal + barra de status. Reinício sozinho no meio do trabalho
   (energia/USB/interferência) é separado do reset do próprio programa (`_reset_nosso`); status "Alarm" sem a linha
   ALARM:n também para o trabalho e avisa. O Parar do usuário (ALARM:3) não gera aviso.
+- Versão 0.59.3 — "Contorno das peças": botão novo no painel Máquina, ao lado do Enquadrar. Em vez do retângulo, o
+  cabeçote passa pela BORDA de cada peça (camadas de linha: contornos de fora, sem os furos; preenchimento/imagem: o
+  retângulo do objeto), laser desligado ou fraco (mesma caixa/potência do Enquadrar, limite de 5 %). Vai como
+  mini-trabalho (Pausar/Parar valem), respeita "Começar daqui" e o curso da mesa; com rotativo, use o Enquadrar.
+  `gcode.contorno_pecas`, `Conexao.contornar_pecas`, `MainWindow.contornos_do_trabalho`.
