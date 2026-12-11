@@ -871,3 +871,9 @@ laser desligado.
   retângulo do objeto), laser desligado ou fraco (mesma caixa/potência do Enquadrar, limite de 5 %). Vai como
   mini-trabalho (Pausar/Parar valem), respeita "Começar daqui" e o curso da mesa; com rotativo, use o Enquadrar.
   `gcode.contorno_pecas`, `Conexao.contornar_pecas`, `MainWindow.contornos_do_trabalho`.
+- Versão 0.60.0 — preenchimento forma por forma (`percurso.ilhas`: contornos cujas caixas se tocam ficam juntos, o
+  resto é gravado separado, na ordem do mais perto; o cabeçote não atravessa o vão entre as letras; "Preencher todas
+  as formas de uma vez" continua como antes). Duplo clique na camada abre os ajustes numa janela
+  (`MainWindow.ajustes_camada_janela`, os mesmos campos do painel). Câmera (webcam) para posicionar
+  (`ui/camera.py`, Ferramentas): calibra clicando os 4 cantos da mesa (quadToQuad, salvo em 0..1 no QSettings) e
+  põe a foto endireitada como fundo do desenho (`BedView.fundo_camera`). Sem correção de lente.

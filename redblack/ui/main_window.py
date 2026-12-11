@@ -13,7 +13,7 @@ from datetime import datetime
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPainterPath, QTransform, QUndoCommand, QUndoStack
 from PySide6.QtWidgets import (
-    QAbstractItemView, QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDockWidget, QDoubleSpinBox, QFileDialog,
+    QAbstractItemView, QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDockWidget, QDoubleSpinBox, QFileDialog,
     QFormLayout, QFrame, QGroupBox, QProgressBar, QInputDialog, QLineEdit, QListWidgetItem, QMenu, QPlainTextEdit,
     QGridLayout, QHBoxLayout, QLabel, QListWidget, QMainWindow, QMessageBox, QPushButton, QScrollArea,
     QHeaderView, QSpinBox, QTableWidget, QTableWidgetItem, QToolBar, QToolButton, QTreeWidget,
@@ -4239,6 +4239,8 @@ class MainWindow(QMainWindow):
         instalar_dicas(self.barra_ferramentas, acoes_demo, lambda: ler_pref(self.settings, "dicas_animadas"))
         instalar_dicas(self.barra_principal, {"pan": self.tools["pan"]}, lambda: ler_pref(self.settings, "dicas_animadas"))
         self._agrupar_barras()
+        self.menu_ferramentas.addAction(self._act("Câmera (webcam) para posicionar…",
+                                                  slot=lambda: self.abrir_camera()))
         self.menu_plugins = self.menu_ferramentas.addMenu("&Plugins")  # plugins só acrescentam itens aqui
         self.menu_ferramentas.insertSeparator(self.menu_plugins.menuAction())
         plugins.carregar(self, self.menu_plugins)
@@ -4988,7 +4990,7 @@ class MainWindow(QMainWindow):
                                   "Para materiais que clareiam ao gravar"),
                                  ("preencher_juntas", "Preencher todas as formas de uma vez",
                                   "Uma varredura só para todos os objetos da camada (menos idas e vindas); "
-                                  "desligado = um objeto por vez")):
+                                  "desligado = uma forma (letra) por vez, sem atravessar o vão entre elas")):
             cb = QCheckBox(txt)
             cb.setToolTip(dica)
             cb.toggled.connect(lambda _=False, k=chave: self._on_layer_form(k))
@@ -5037,8 +5039,44 @@ class MainWindow(QMainWindow):
         f["air"].setToolTip("Só registra a preferência; o comando de air assist vem na Etapa 16")
         f["air"].toggled.connect(lambda _=False: self._on_layer_form("air"))
         form.addRow("", f["air"])
-        v.addLayout(form)
+        self.layer_form_box = QWidget()
+        self.layer_form_box.setLayout(form)
+        self._layer_panel_layout = v
+        v.addWidget(self.layer_form_box)
+        self.layer_table.cellDoubleClicked.connect(lambda *_: self.ajustes_camada_janela())
         return w
+
+    def abrir_camera(self):
+        from .camera import DialogoCamera
+        if getattr(self, "_dlg_camera", None) is None:
+            self._dlg_camera = DialogoCamera(self, self.settings, self.canvas.view)
+        self._dlg_camera.show()
+        self._dlg_camera.raise_()
+
+    def ajustes_camada_janela(self):
+        """Duplo clique na camada: os ajustes dela numa janela grande (como no LightBurn); ao fechar voltam ao
+        painel. Os mesmos campos do painel, então tudo continua salvando e desfazendo igual."""
+        box = self.layer_form_box
+        if box.window() is not self:
+            return  # já aberta
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Ajustes da camada {self._current_layer_id() or ''}")
+        sc = QScrollArea()
+        sc.setWidgetResizable(True)
+        sc.setWidget(box)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(sc)
+        ok = QPushButton("Fechar")
+        ok.setDefault(True)
+        ok.clicked.connect(dlg.accept)
+        lay.addWidget(ok)
+        dlg.resize(480, 760)
+        dlg.exec()
+        fw = dlg.focusWidget()
+        if isinstance(fw, QAbstractSpinBox):  # valor digitado e janela fechada sem sair do campo
+            fw.editingFinished.emit()
+        self._layer_panel_layout.addWidget(sc.takeWidget())
+        dlg.deleteLater()
 
     def _objects_panel(self):
         w = QWidget()

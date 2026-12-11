@@ -1560,6 +1560,14 @@ class BedView(QGraphicsView):
         p.fillRect(rect, QColor(fora))
         bed = QRectF(0, 0, g.BED_W, g.BED_H)
         p.fillRect(bed, QColor(mesa))
+        fc = getattr(self, "fundo_camera", None)  # (QImage, QTransform pixel -> mm) da câmera; ver ui/camera.py
+        if fc is not None:
+            p.save()
+            p.setClipRect(bed)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.setTransform(fc[1], True)
+            p.drawImage(0, 0, fc[0])
+            p.restore()
         area = rect.intersected(bed)
         if area.isEmpty():
             return

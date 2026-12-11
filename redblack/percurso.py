@@ -135,6 +135,47 @@ def hachura(polys, intervalo, winding=True, angulo=0.0, bidirecional=True):
     return _hachura_h(polys, intervalo, winding, bidirecional)
 
 
+MAX_ILHAS = 1500  # acima disso (ex.: imagem vetorizada com milhares de manchas) varre o objeto inteiro de uma vez
+
+
+def ilhas(polys):
+    """Separa os contornos de um objeto em formas que se gravam uma de cada vez (como "Preencher formas
+    individualmente" do LightBurn): contornos cujas caixas se tocam ficam juntos (letra e seus furos, letras
+    cursivas encostadas), o resto vira forma própria. Assim o cabeçote não atravessa o vão entre as letras em
+    cada linha. Formas sobrepostas sempre ficam juntas, então nada é gravado duas vezes. Ordem: a próxima
+    forma é a mais perto da anterior."""
+    n = len(polys)
+    if n < 2 or n > MAX_ILHAS:
+        return [polys] if polys else []
+    cx = [(min(x for x, _ in p), min(y for _, y in p), max(x for x, _ in p), max(y for _, y in p)) for p in polys]
+    pai = list(range(n))
+
+    def raiz(i):
+        while pai[i] != i:
+            pai[i] = pai[pai[i]]
+            i = pai[i]
+        return i
+    for i in range(n):
+        a = cx[i]
+        for j in range(i + 1, n):
+            b = cx[j]
+            if a[0] <= b[2] + EPS and b[0] <= a[2] + EPS and a[1] <= b[3] + EPS and b[1] <= a[3] + EPS:
+                pai[raiz(i)] = raiz(j)
+    grupos = {}
+    for i in range(n):
+        grupos.setdefault(raiz(i), []).append(i)
+    resto = [(min(cx[i][0] for i in g), min(cx[i][1] for i in g), [polys[i] for i in g]) for g in grupos.values()]
+    if len(resto) == 1:
+        return [polys]
+    out, pos = [], min(resto, key=lambda r: (r[1], r[0]))[:2]
+    while resto:
+        k = min(range(len(resto)), key=lambda i: (resto[i][0] - pos[0]) ** 2 + (resto[i][1] - pos[1]) ** 2)
+        x, y, g = resto.pop(k)
+        out.append(g)
+        pos = (x, y)
+    return out
+
+
 def _hachura_h(polys, intervalo, winding=True, bidirecional=True):
     """Linhas horizontais de preenchimento, alternando o sentido (bidirecional).
 
@@ -611,7 +652,8 @@ def gerar(snapshots, camadas, rapido=DEFAULT_RAPIDO_MM_MIN, inicio=None, interna
                 return [_LinhaRaster(r) for r in ras] + [(ln, None) for a in angs for ln in hachura(
                     todos, c.intervalo_mm, wind, a, c.bidirecional)]
             return [_LinhaRaster(r) for r in ras] + [(ln, None) for a in angs for polys, path, _ in objs
-                          for ln in hachura(polys, c.intervalo_mm, path.fillRule() == Qt.WindingFill, a,
+                          for ilha in ilhas(polys)
+                          for ln in hachura(ilha, c.intervalo_mm, path.fillRule() == Qt.WindingFill, a,
                                             c.bidirecional)]
 
         fixas = linhas_da_passada(0) if c.modo == "linha" or not c.angulo_inc_graus else None
