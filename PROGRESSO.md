@@ -877,3 +877,8 @@ laser desligado.
   (`MainWindow.ajustes_camada_janela`, os mesmos campos do painel). Câmera (webcam) para posicionar
   (`ui/camera.py`, Ferramentas): calibra clicando os 4 cantos da mesa (quadToQuad, salvo em 0..1 no QSettings) e
   põe a foto endireitada como fundo do desenho (`BedView.fundo_camera`). Sem correção de lente.
+- Versão 0.60.1 — linhas de distância (Mostrar medidas) medem a FOLGA de verdade: do lado da seleção até o ponto
+  mais perto do vizinho na faixa que a seleção ocupa (antes só na altura do meio; com peças tortas, digitar 2 mm
+  sobrepunha). Sobreposto = 0. Empate (borda reta): a linha fica no meio. "Começar de: Posição atual (centro do
+  trabalho)": o meio do desenho fica onde o cabeçote está (peça redonda); vale para Iniciar, Enquadrar, Contorno
+  das peças e testes (`MainWindow._ponto_daqui`); com rotativo continua pelo canto.

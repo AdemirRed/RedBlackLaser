@@ -34,6 +34,19 @@ class DistanciasPurasTest(unittest.TestCase):
         self.assertAlmostEqual(d["baixo"][0], 44)
         self.assertEqual(d["esq"][2], (100, 153))  # a linha sai do meio do lado
 
+    def test_vizinho_torto_mede_ate_a_parte_mais_saliente(self):
+        """Peça embaixo larga só à esquerda: a folga é até a parte larga, não a do meio (antes sobrepunha)."""
+        from PySide6.QtGui import QPainterPath, QPolygonF
+        p = QPainterPath()
+        p.addPolygon(QPolygonF([QPointF(*q) for q in [(0, 52), (40, 52), (60, 80), (200, 80), (200, 120),
+                                                       (0, 120), (0, 52)]]))
+        vizinho = ob.Shape(p, "v", "C01", "#fff").snapshot()
+        d = enc.distancias_lados((0, 0, 200, 50), [vizinho], 400, 400)
+        self.assertAlmostEqual(d["baixo"][0], 2)           # 52 - 50, na parte larga
+        self.assertLess(d["baixo"][2][0], 41)              # a linha cai na parte larga (x <= 40)
+        sob = enc.distancias_lados((0, 0, 200, 60), [vizinho], 400, 400)
+        self.assertAlmostEqual(sob["baixo"][0], 0)          # já sobreposto: 0
+
     def test_sem_vizinho_vai_ate_a_mesa(self):
         d = enc.distancias_lados((10, 20, 30, 40), [], 400, 300)
         self.assertEqual({k: v[0] for k, v in d.items()}, {"esq": 10, "dir": 370, "cima": 20, "baixo": 260})

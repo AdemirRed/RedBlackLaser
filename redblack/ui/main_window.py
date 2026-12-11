@@ -4239,8 +4239,7 @@ class MainWindow(QMainWindow):
         instalar_dicas(self.barra_ferramentas, acoes_demo, lambda: ler_pref(self.settings, "dicas_animadas"))
         instalar_dicas(self.barra_principal, {"pan": self.tools["pan"]}, lambda: ler_pref(self.settings, "dicas_animadas"))
         self._agrupar_barras()
-        self.menu_ferramentas.addAction(self._act("Câmera (webcam) para posicionar…",
-                                                  slot=lambda: self.abrir_camera()))
+        self.menu_ferramentas.addAction(self.act_camera)
         self.menu_plugins = self.menu_ferramentas.addMenu("&Plugins")  # plugins só acrescentam itens aqui
         self.menu_ferramentas.insertSeparator(self.menu_plugins.menuAction())
         plugins.carregar(self, self.menu_plugins)
@@ -4304,6 +4303,9 @@ class MainWindow(QMainWindow):
                                        "restante, Pausar e PARAR grandes. F9 de novo volta para a edição.")
         self.act_tela_corte.toggled.connect(self._modo_corte)
         main.addAction(self.act_tela_corte)
+        self.act_camera = self._act("Câmera (webcam) para posicionar…", "camera", slot=lambda: self.abrir_camera())
+        self.act_camera.setToolTip("Câmera: a foto da mesa (webcam) vira o fundo do desenho para posicionar a gravação")
+        main.addAction(self.act_camera)
         main.addSeparator()
         for a in [self.act_group, self.act_ungroup, None, *alinhar_dist_esp[8:], self.act_espelho_linha, None,
                   act_centros, *alinhar_dist_esp[:8]]:
@@ -5576,9 +5578,12 @@ class MainWindow(QMainWindow):
         self.inicio_trabalho = QComboBox()
         self.inicio_trabalho.addItem("Origem do trabalho (0,0 definido)", "origem")
         self.inicio_trabalho.addItem("Posição atual (canto inferior esquerdo do trabalho)", "atual")
+        self.inicio_trabalho.addItem("Posição atual (centro do trabalho)", "atual_centro")
         self.inicio_trabalho.setToolTip("Origem: usa as coordenadas da mesa a partir do 0,0 (máquina sem homing: o 0,0 é "
                                         "onde o cabeçote estava ao ligar, ou o definido em \"Definir origem\").\n"
-                                        "Posição atual: o canto inferior esquerdo do trabalho fica onde o cabeçote está.")
+                                        "Posição atual: o canto inferior esquerdo do trabalho fica onde o cabeçote está.\n"
+                                        "Centro: o meio do desenho fica onde o cabeçote está (ex.: peça redonda — "
+                                        "ponha o laser no centro dela; ele vai até a borda e começa por lá).")
         f = QFormLayout()
         f.addRow("Começar de", self.inicio_trabalho)
         v.addLayout(f)
@@ -5912,7 +5917,8 @@ class MainWindow(QMainWindow):
             pos = c.posicao
             if pos is None:
                 return False
-            dx, dy = pos[0] - caixa[0], pos[1] - caixa[1]
+            ax, ay = self._ponto_daqui(caixa)
+            dx, dy = pos[0] - ax, pos[1] - ay
             texto = gc.deslocar(texto, dx, dy)
             caixa = (caixa[0] + dx, caixa[1] + dy, caixa[2] + dx, caixa[3] + dy)
         if not self._dentro_do_curso(caixa):
@@ -6193,7 +6199,13 @@ class MainWindow(QMainWindow):
 
     def _comecar_daqui(self) -> bool:
         """Trabalho começa onde o cabeçote está? Com rotativo, SEMPRE (não existe 0,0 da mesa no eixo que gira)."""
-        return self.rotativo.ativo or self.inicio_trabalho.currentData() == "atual"
+        return self.rotativo.ativo or self.inicio_trabalho.currentData() in ("atual", "atual_centro")
+
+    def _ponto_daqui(self, caixa):
+        """Ponto do trabalho que fica onde o cabeçote está: canto inferior esquerdo ou o centro."""
+        if self.inicio_trabalho.currentData() == "atual_centro" and not self.rotativo.ativo:
+            return (caixa[0] + caixa[2]) / 2, (caixa[1] + caixa[3]) / 2
+        return caixa[0], caixa[1]
 
     def _vel_movimento(self):
         """Velocidade dos movimentos manuais/enquadrar: com rotativo, no máximo a velocidade de giro (não patina)."""
@@ -6409,6 +6421,14 @@ class MainWindow(QMainWindow):
         feed = self._vel_movimento()
         daqui = self._comecar_daqui()
         c = self.conexao
+        if daqui and self._ponto_daqui(caixa) != (x0, y0):  # centro: a caixa vai para em volta do cabeçote
+            pos = c.posicao if c is not None else None
+            if pos is None:
+                self.statusBar().showMessage("Posição do cabeçote ainda desconhecida; espere um instante.")
+                return False
+            ax, ay = self._ponto_daqui(caixa)
+            x0, y0, x1, y1 = x0 + pos[0] - ax, y0 + pos[1] - ay, x1 + pos[0] - ax, y1 + pos[1] - ay
+            daqui = False  # já nas coordenadas da máquina: enquadra direto
         if c is not None:  # mesma checagem de curso do Iniciar
             pos = c.posicao
             vai = ((pos[0], pos[1], pos[0] + x1 - x0, pos[1] + y1 - y0) if daqui and pos else (x0, y0, x1, y1))
@@ -6465,7 +6485,8 @@ class MainWindow(QMainWindow):
             if pos is None:
                 self.statusBar().showMessage("Posição do cabeçote ainda desconhecida; espere um instante.")
                 return False
-            dx, dy = pos[0] - caixa[0], pos[1] - caixa[1]
+            ax, ay = self._ponto_daqui(caixa)
+            dx, dy = pos[0] - ax, pos[1] - ay
             polys = [[(x + dx, y + dy) for x, y in p] for p in polys]
             caixa = (caixa[0] + dx, caixa[1] + dy, caixa[2] + dx, caixa[3] + dy)
         if c is not None and not self._dentro_do_curso(caixa):
@@ -6529,7 +6550,8 @@ class MainWindow(QMainWindow):
             if pos is None:
                 self.show_error("Trabalho não iniciado", "Posição do cabeçote ainda desconhecida; espere um instante.")
                 return False
-            dx, dy = pos[0] - caixa[0], pos[1] - caixa[1]
+            ax, ay = self._ponto_daqui(caixa)
+            dx, dy = pos[0] - ax, pos[1] - ay
             texto = gc.deslocar(texto, dx, dy)  # sem mexer na origem guardada no controlador
             texto = gc.voltar_para(texto, *pos)  # no fim volta para onde começou, não para o canto deslocado
             caixa = (caixa[0] + dx, caixa[1] + dy, caixa[2] + dx, caixa[3] + dy)

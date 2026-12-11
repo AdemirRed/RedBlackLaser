@@ -146,6 +146,27 @@ class PainelControleTest(unittest.TestCase):
         self.w.btn_parar.click()
         self.assertIn("PARAR", self.w.conexao.log[-1][1] + str(self.w.conexao.log[-2:]))
 
+    def test_posicao_atual_pelo_centro(self):
+        """Peça redonda: laser no centro dela; o meio do desenho fica ali e o trabalho começa pela borda."""
+        self.conectar()
+        self.w.ask_liberar_controle = lambda: True
+        self.w.btn_controle.setChecked(True)
+        self.w.jog_passo.setCurrentIndex(2)
+        for _ in range(5):
+            self.w.jog_btns["right"].click()
+            self.w.jog_btns["up"].click()
+        self.ticks(200)  # cabeçote em (50, 50)
+        self.w.create_shape(fm.rect_path(QRectF(200, 100, 30, 20)), "rect")
+        self.w.inicio_trabalho.setCurrentIndex(self.w.inicio_trabalho.findData("atual_centro"))
+        self.w.ask_confirmar_trabalho = lambda info, caixa: True
+        self.assertTrue(self.w.iniciar_trabalho())
+        job = self.w.conexao._job
+        xs = [float(t[1:]) for ln in job if ln.startswith("G1") for t in ln.split() if t.startswith("X")]
+        ys = [float(t[1:]) for ln in job if ln.startswith("G1") for t in ln.split() if t.startswith("Y")]
+        self.assertAlmostEqual(min(xs), 35, delta=0.5)
+        self.assertAlmostEqual(max(xs), 65, delta=0.5)
+        self.assertAlmostEqual((min(ys) + max(ys)) / 2, 50, delta=0.5)
+
     def test_posicao_atual_sem_gravar_origem_e_limite_do_curso(self):
         from redblack import gcode as gc
         self.conectar()

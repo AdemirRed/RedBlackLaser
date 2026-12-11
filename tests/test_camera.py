@@ -26,6 +26,10 @@ class CameraTest(unittest.TestCase):
         self.w.close()
         self.tmp.cleanup()
 
+    def test_botao_na_barra_de_cima(self):
+        self.assertIn(self.w.act_camera, self.w.barra_principal.actions())
+        self.assertFalse(self.w.act_camera.icon().isNull())
+
     def test_cantos_clicados_viram_cantos_da_mesa(self):
         t = camera.transformacao([(0.1, 0.2), (0.9, 0.1), (0.8, 0.9), (0.2, 0.8)], 640, 480, 365, 370)
         for (x, y), (mx, my) in zip([(0.1, 0.2), (0.9, 0.1), (0.8, 0.9), (0.2, 0.8)],

@@ -76,6 +76,7 @@ _PATHS = {
     "right": '<path d="M4 12h16M13 5l7 7-7 7"/>',
     "snap": '<rect x="3" y="3" width="8" height="8"/><circle cx="11" cy="11" r="2.5"/><path d="M14 14l7 7M17 21h4v-4"/>',
     "preview":'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+    "camera":'<path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>',
     "info":'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7v.5"/>',
     # comandos de contorno (barra da esquerda)
     "juntar": '<path d="M3 18l6-9"/><path d="M15 9l6 9"/><circle cx="12" cy="7" r="2.2"/><path d="M9 9l1.5-1.2M15 9l-1.5-1.2"/>',
