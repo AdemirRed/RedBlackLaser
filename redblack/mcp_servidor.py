@@ -366,7 +366,9 @@ def abrir_no_redblack(arquivo):
     cmd = [exe, arquivo] if exe else [sys.executable.replace("python.exe", "pythonw.exe"), "-m", "redblack", arquivo]
     raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    subprocess.Popen(cmd, cwd=raiz, creationflags=flags, close_fds=True)
+    # este servidor roda sem tela: se o programa herdasse isso, abriria invisível e ficaria preso na memória
+    env = {k: v for k, v in os.environ.items() if k != "QT_QPA_PLATFORM"}
+    subprocess.Popen(cmd, cwd=raiz, creationflags=flags, close_fds=True, env=env)
     return {"aberto": arquivo, "programa": cmd[0]}
 
 

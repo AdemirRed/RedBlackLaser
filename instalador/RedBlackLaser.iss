@@ -1,6 +1,6 @@
 ﻿; Instalador do RedBlack Laser (Inno Setup 6). Gerado por instalador\gerar.ps1.
 #ifndef Versao
-  #define Versao "0.70.0"
+  #define Versao "0.70.1"
 #endif
 
 [Setup]
@@ -48,6 +48,19 @@ Root: HKA; Subkey: "Software\Classes\.rbl"; ValueType: string; ValueName: ""; Va
 Root: HKA; Subkey: "Software\Classes\RedBlackLaser.Projeto"; ValueType: string; ValueName: ""; ValueData: "Projeto RedBlack Laser"; Flags: uninsdeletekey; Tasks: associar
 Root: HKA; Subkey: "Software\Classes\RedBlackLaser.Projeto\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\RedBlackLaser.exe,0"; Tasks: associar
 Root: HKA; Subkey: "Software\Classes\RedBlackLaser.Projeto\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\RedBlackLaser.exe"" ""%1"""; Tasks: associar
+
+[Code]
+// Até a 0.70.0, o RedBlack aberto pelo Claude/Codex ficava invisível na memória e travava a instalação.
+// Encerra só os que não têm janela nesta sessão; os visíveis continuam sendo avisados para fechar.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  R: Integer;
+begin
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -Command "$s=(Get-Process -Id $PID).SessionId; Get-Process RedBlackLaser -ErrorAction SilentlyContinue | Where-Object { $_.SessionId -eq $s -and ($_.Modules.ModuleName -contains ''qoffscreen.dll'') } | Stop-Process -Force"',
+    '', SW_HIDE, ewWaitUntilTerminated, R);
+  Result := '';
+end;
 
 [Run]
 Filename: "{app}\RedBlackLaser.exe"; Description: "{cm:LaunchProgram,RedBlack Laser}"; Flags: nowait postinstall skipifsilent

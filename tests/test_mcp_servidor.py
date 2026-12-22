@@ -116,6 +116,14 @@ class McpTest(unittest.TestCase):
         self.assertFalse(linhas[2]["result"]["isError"])
         self.assertIn("Ção", linhas[2]["result"]["content"][0]["text"])
 
+    def test_abrir_no_redblack_nao_abre_invisivel(self):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"QT_QPA_PLATFORM": "offscreen"}), \
+                mock.patch("redblack.mcp_servidor.subprocess.Popen") as abrir:
+            chamar("abrir_no_redblack", arquivo=__file__)
+        self.assertNotIn("QT_QPA_PLATFORM", abrir.call_args.kwargs["env"])
+        self.assertIn("PATH", {k.upper() for k in abrir.call_args.kwargs["env"]})
+
     def test_parametros_mdf(self):
         erro, r = chamar("parametros_mdf")
         self.assertFalse(erro)

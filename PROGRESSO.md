@@ -1,5 +1,10 @@
 # Progresso
 
+## 0.70.1 (2026-12-22): RedBlack invisível na memória
+- "Abrir no RedBlack" (Claude/Codex) herdava o modo sem tela do servidor MCP: o programa abria invisível, não havia
+  como fechar e travava a instalação. Agora abre sempre com janela.
+- O instalador encerra os invisíveis que sobraram de versões anteriores; os abertos com janela não são tocados.
+
 ## 0.70.0 (2026-12-22): desempenho e paridade com o LightBurn
 - Seleção, distâncias, desfazer e percurso mais rápidos, com o mesmo G-code (percursos comparados antes/depois).
 - Novos: perfuração (picote), só o que está selecionado, recortar imagem pela forma, importar HPGL/PLT.

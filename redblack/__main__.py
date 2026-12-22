@@ -11,6 +11,8 @@ from .ui.main_window import MainWindow
 
 
 def main() -> int:
+    if getattr(sys, "frozen", False):  # instalado: nunca invisível, mesmo aberto por quem roda sem tela (Claude/Codex)
+        os.environ.pop("QT_QPA_PLATFORM", None)
     QCoreApplication.setAttribute(Qt.AA_ShareOpenGLContexts)  # navegador da Biblioteca (QtWebEngine)
     app = QApplication(sys.argv)
     app.setApplicationName("RedBlack Laser")
