@@ -59,6 +59,7 @@ _PATHS = {
     "ellipse": '<ellipse cx="12" cy="12" rx="9" ry="6"/>',
     "polygon": '<path d="M12 3l9 7-3 10H6L3 10z"/>',
     "text": '<path d="M5 20L12 4l7 16M8 14h8"/>',
+    "grade": '<rect x="3" y="3" width="18" height="18" rx="1"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>',
     "measure": '<path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/>',
     "layers": '<path d="M3 7l9-4 9 4-9 4z"/><path d="M3 12l9 4 9-4M3 17l9 4 9-4"/>',
     "material": '<rect x="3" y="5" width="18" height="14"/><path d="M3 10h18M8 5v14"/>',

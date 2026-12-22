@@ -1,0 +1,5 @@
+Fontes que vêm com o RedBlack Laser (carregadas ao abrir, sem instalar no Windows).
+Origem: repositório oficial do Google Fonts (github.com/google/fonts), baixadas em 12/12/2026.
+Licença: SIL Open Font License 1.1 (Satisfy e Yellowtail: Apache 2.0) — uso livre, inclusive comercial;
+o texto de cada licença está em licencas/. Fontes do usuário: botão "+" ao lado da lista de fontes
+(ficam em %APPDATA%\RedBlack Laser\fontes).

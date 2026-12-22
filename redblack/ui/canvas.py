@@ -459,6 +459,8 @@ class SelectionOverlay(QGraphicsItem):
         r = self.rect
         pts = [(n, QPointF(r.left() + c * r.width() / 2, r.top() + w * r.height() / 2)) for n, c, w in HANDLES]
         pts.append(("rot", QPointF(r.center().x(), r.top() - ROT_OFFSET_PX / self.scale)))
+        off = (HANDLE_PX + 8) / self.scale                  # alça de mover: fora da borda, canto sup. esquerdo
+        pts.append(("move", QPointF(r.left() - off, r.top() - off)))
         return pts
 
     def boundingRect(self):
@@ -482,6 +484,11 @@ class SelectionOverlay(QGraphicsItem):
             if name == "rot":
                 p.drawLine(QPointF(pt.x(), self.rect.top()), pt)
                 p.drawEllipse(pt, h / 2, h / 2)
+            elif name == "move":                              # bolinha com cruz branca = arrastar (mover)
+                r2 = h * 0.85
+                p.drawEllipse(pt, r2, r2)
+                p.drawLine(QPointF(pt.x() - r2 * 0.6, pt.y()), QPointF(pt.x() + r2 * 0.6, pt.y()))
+                p.drawLine(QPointF(pt.x(), pt.y() - r2 * 0.6), QPointF(pt.x(), pt.y() + r2 * 0.6))
             else:
                 p.drawRect(QRectF(pt.x() - h / 2, pt.y() - h / 2, h, h))
 
@@ -521,6 +528,7 @@ class BedView(QGraphicsView):
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName("Área de desenho")
         self.fit_mode = True
+        self._apertado = False  # botão do mouse segurado (ver _segurar_vista)
         self.measure_mode = False
         self.text_mode = False
         self._pan_last = None
@@ -594,6 +602,8 @@ class BedView(QGraphicsView):
         self._node_drag = None
         self.snap_px = SNAP_PX
         self.encaixe_grade = False
+        self.mostrar_grade = True  # botão "Mostrar grade" (F11)
+        self.fundo_camera = None  # (QImage, QTransform) da câmera; ver ui/camera.py
         self.zoom_invertido = False
         self.passo_seta, self.passo_seta_shift = 1.0, 10.0  # mm (Configurações)
         self.permitir = {"mover": True, "tamanho": True, "girar": True, "cisalhar": False}  # barra de status
@@ -619,6 +629,19 @@ class BedView(QGraphicsView):
     def selected(self):
         return [it for it in self.shapes() if it.isSelected()]
 
+    def _pedacos_em_volta(self) -> list:
+        """Contornos dos objetos fora da seleção (encaixe.pedacos), refeitos só para quem mudou."""
+        antes, self._pedacos = getattr(self, "_pedacos", {}), {}
+        for s in self.shapes():
+            chave = (s._versao, s.sceneTransform(), s.extra)
+            velho = antes.get(id(s))
+            if velho is None or velho[0] is not s or velho[1] != chave:
+                if not s.isVisible() or s.isSelected():
+                    continue
+                velho = (s, chave, enc.pedacos(s.snapshot()))
+            self._pedacos[id(s)] = velho
+        return [v[2] for v in self._pedacos.values() if v[0].isVisible() and not v[0].isSelected()]
+
     def refresh_selection(self, *_):
         if not isValid(self.overlay):  # cena sendo destruída ao fechar a janela
             return
@@ -635,8 +658,7 @@ class BedView(QGraphicsView):
             self._sel_rect, self._sel_ids = rect, ids
             self.dist = {}
             if sel and not self.node_mode and self.medidas.ativo:
-                outros = [s.snapshot() for s in self.shapes() if s.isVisible() and not s.isSelected()]
-                self.dist = enc.distancias_lados(rect.getCoords(), outros, g.BED_W, g.BED_H)
+                self.dist = enc.distancias_lados(rect.getCoords(), (), g.BED_W, g.BED_H, self._pedacos_em_volta())
             self.medidas.set("dist", {f"d_{k}": v for k, v in self.dist.items()} or None)
             self.selectionGeometryChanged.emit()
 
@@ -645,7 +667,8 @@ class BedView(QGraphicsView):
             return None
         for name, pt in self.overlay.handle_points():
             meio = name in ("n", "s", "e", "w")
-            chave = "girar" if name == "rot" else "cisalhar" if meio and self.permitir["cisalhar"] else "tamanho"
+            chave = ("girar" if name == "rot" else "mover" if name == "move"
+                     else "cisalhar" if meio and self.permitir["cisalhar"] else "tamanho")
             if not self.permitir[chave]:
                 continue
             d = QPointF(self.mapFromScene(pt)) - QPointF(view_pos)
@@ -658,6 +681,10 @@ class BedView(QGraphicsView):
         ob.restore(d["originals"])
         items = [it for it, _ in d["originals"]]
         r, start = d["rect"], d["start"]
+        if d["kind"] == "move":
+            ob.move_by(items, scene_pos.x() - start.x(), scene_pos.y() - start.y())
+            self.measured.emit("Mover")
+            return
         if d["kind"] == "rot":
             c = r.center()
             a = math.degrees(math.atan2(scene_pos.y() - c.y(), scene_pos.x() - c.x())
@@ -684,8 +711,9 @@ class BedView(QGraphicsView):
             return
         col, row = next((c, w) for n, c, w in HANDLES if n == d["kind"])
         anchor = ob.anchor_point(r, (2 - row) * 3 + (2 - col))  # ponto oposto
-        sx = (scene_pos.x() - anchor.x()) / (start.x() - anchor.x()) if col != 1 else 1.0
-        sy = (scene_pos.y() - anchor.y()) / (start.y() - anchor.y()) if row != 1 else 1.0
+        dxa, dya = start.x() - anchor.x(), start.y() - anchor.y()   # guarda contra peça degenerada (lado ~0)
+        sx = (scene_pos.x() - anchor.x()) / dxa if col != 1 and abs(dxa) > 1e-6 else 1.0
+        sy = (scene_pos.y() - anchor.y()) / dya if row != 1 and abs(dya) > 1e-6 else 1.0
         if col != 1 and row != 1 and not free:  # canto: proporção mantida; Shift libera
             sx = sy = sx if abs(sx) >= abs(sy) else sy
         sx, sy = max(sx, 1e-3), max(sy, 1e-3)  # espelhar é pelo menu, não arrastando
@@ -806,7 +834,7 @@ class BedView(QGraphicsView):
         a = enc.mais_proximo(scene_pt.x(), scene_pt.y(), alvos, raio)
         if a is None and excluir is None:  # nenhum canto/centro perto: gruda em qualquer ponto do contorno
             a = enc.ponto_na_linha(snaps, scene_pt.x(), scene_pt.y(), raio)
-        if a is None and self.encaixe_grade:  # grade menor visível, alinhada à origem inferior esquerda
+        if a is None and self.encaixe_grade and self.mostrar_grade:  # grade menor visível, alinhada à origem inferior esquerda
             passo = g.steps_for(self.scale_px_mm)[0]
             x = round(scene_pt.x() / passo) * passo
             y = g.BED_H - round((g.BED_H - scene_pt.y()) / passo) * passo
@@ -1050,9 +1078,21 @@ class BedView(QGraphicsView):
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if self.fit_mode:
+        if self.fit_mode and not self._apertado:
             self.fit()
         self.viewChanged.emit()
+
+    def _segurar_vista(self, apertado):
+        """Botão apertado: a mesa não sai do lugar na tela mesmo que um painel mude de largura ao selecionar. Sem
+        isto o Qt lia a mudança como arraste e a peça só clicada andava alguns milímetros."""
+        if apertado == self._apertado:
+            return
+        self._apertado = apertado
+        self.setResizeAnchor(QGraphicsView.NoAnchor if apertado else QGraphicsView.AnchorViewCenter)
+        if apertado:
+            self._tam_apertado = self.viewport().size()
+        elif self.fit_mode and self.viewport().size() != self._tam_apertado:
+            self.fit()
 
     def wheelEvent(self, e):
         steps = e.angleDelta().y() / 120 * (-1 if self.zoom_invertido else 1)
@@ -1129,6 +1169,15 @@ class BedView(QGraphicsView):
             super().keyReleaseEvent(e)
 
     def mousePressEvent(self, e):
+        self._segurar_vista(True)
+        self._apertar(e)
+
+    def mouseReleaseEvent(self, e):
+        self._soltar(e)
+        if not e.buttons():
+            self._segurar_vista(False)
+
+    def _apertar(self, e):
         if self.coleta is not None and e.button() == Qt.LeftButton:
             p = self.snap(self.mapToScene(e.position().toPoint()), e.modifiers())
             self.coleta.append(p)
@@ -1238,7 +1287,7 @@ class BedView(QGraphicsView):
             h = self.handle_at(pos)
             cursors = {"n": Qt.SizeVerCursor, "s": Qt.SizeVerCursor, "e": Qt.SizeHorCursor, "w": Qt.SizeHorCursor,
                        "nw": Qt.SizeFDiagCursor, "se": Qt.SizeFDiagCursor, "ne": Qt.SizeBDiagCursor,
-                       "sw": Qt.SizeBDiagCursor, "rot": Qt.CrossCursor}
+                       "sw": Qt.SizeBDiagCursor, "rot": Qt.CrossCursor, "move": Qt.SizeAllCursor}
             if h:
                 self.viewport().setCursor(cursors[h])
             else:
@@ -1255,7 +1304,7 @@ class BedView(QGraphicsView):
                 self._alinhar_arraste(e.modifiers())
             self.arrastando.emit()  # o Qt já moveu os selecionados
 
-    def mouseReleaseEvent(self, e):
+    def _soltar(self, e):
         if self._pan_last is not None and e.button() in (Qt.MiddleButton, Qt.LeftButton):
             self._pan_last = None
             self._update_cursor()
@@ -1562,24 +1611,29 @@ class BedView(QGraphicsView):
         p.fillRect(bed, QColor(mesa))
         fc = getattr(self, "fundo_camera", None)  # (QImage, QTransform pixel -> mm) da câmera; ver ui/camera.py
         if fc is not None:
-            p.save()
-            p.setClipRect(bed)
-            p.setRenderHint(QPainter.SmoothPixmapTransform)
-            p.setTransform(fc[1], True)
-            p.drawImage(0, 0, fc[0])
-            p.restore()
+            # fora da mesa: o resto da imagem, mais apagado (ver objetos em volta); dentro: imagem cheia.
+            # O recorte limita a 1 mesa de cada lado: perto do horizonte a perspectiva vai ao infinito.
+            for clip, opac in ((bed.adjusted(-g.BED_W, -g.BED_H, g.BED_W, g.BED_H), 0.55), (bed, 1.0)):
+                p.save()
+                p.setClipRect(clip)
+                p.setOpacity(opac)
+                p.setRenderHint(QPainter.SmoothPixmapTransform)
+                p.setTransform(fc[1], True)
+                p.drawImage(0, 0, fc[0])
+                p.restore()
+
         area = rect.intersected(bed)
-        if area.isEmpty():
+        if area.isEmpty() or not self.mostrar_grade:
             return
         minor, major = g.steps_for(self.scale_px_mm)
         for step, color in ((minor, menor), (major, maior)):
             p.setPen(QPen(QColor(color), 0))
-            for x in g.ticks(area.left(), area.right(), step):
-                p.drawLine(QPointF(x, area.top()), QPointF(x, area.bottom()))
+            linhas = [QLineF(x, area.top(), x, area.bottom()) for x in g.ticks(area.left(), area.right(), step)]
             # linhas horizontais alinhadas às coordenadas de exibição (a partir da origem inferior)
             for d in g.ticks(g.BED_H - area.bottom(), g.BED_H - area.top(), step):
                 y = g.BED_H - d
-                p.drawLine(QPointF(area.left(), y), QPointF(area.right(), y))
+                linhas.append(QLineF(area.left(), y, area.right(), y))
+            p.drawLines(linhas)
 
 
 class Ruler(QWidget):

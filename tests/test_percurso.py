@@ -117,7 +117,8 @@ class PreenchimentoTest(unittest.TestCase):
         p = run([s.snapshot()], [layer(modo="preenchimento", intervalo_mm=0.5)])
         self.assertAlmostEqual(p.comprimento_corte, math.pi * 20 ** 2 / 0.5, delta=math.pi * 400 / 0.5 * 5e-3)
 
-    def test_regra_par_impar_deixa_furo_e_winding_preenche(self):
+    def test_contorno_dentro_de_outro_e_furo_em_qualquer_regra(self):
+        """Como no LightBurn: contorno inteiro dentro de outro é furo, mesmo com winding e mesmo sentido."""
         def anel(winding):
             path = QPainterPath()
             path.setFillRule(Qt.WindingFill if winding else Qt.OddEvenFill)
@@ -126,7 +127,7 @@ class PreenchimentoTest(unittest.TestCase):
             return ob.Shape(path, "a", "C01", "#fff").snapshot()
         lay = [layer(modo="preenchimento", intervalo_mm=1.0)]
         self.assertAlmostEqual(run([anel(False)], lay).comprimento_corte, 1200, delta=1e-9)
-        self.assertAlmostEqual(run([anel(True)], lay).comprimento_corte, 1600, delta=1e-9)
+        self.assertAlmostEqual(run([anel(True)], lay).comprimento_corte, 1200, delta=1e-9)
 
     def test_texto_e_imagem_e_forma_minuscula(self):
         from redblack import texto as tx

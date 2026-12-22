@@ -46,6 +46,7 @@ from .. import raster
 from .. import importar_svg as svg
 from .. import exportar_svg as esvg
 from .. import dxf
+from .. import hpgl
 from .. import materiais as mt
 from .. import matriz as mz
 from .. import conexao as cx
@@ -537,16 +538,27 @@ class MainWindow(QMainWindow):
         self._tempo_geracao = getattr(self, "_tempo_geracao", 0) + 1
         ger = self._tempo_geracao
         abas = [(self._pagina_da_mesa() if i == self.pagina_atual else pg)[0] for i, pg in enumerate(self.paginas)]
-        abas = [self.snaps_saida(list(sn), self.vars) for sn in abas]
         camadas, otim, atual = list(self.layers), self.otimizacao(), self.pagina_atual
+        # As abas fechadas guardam sempre a mesma tupla de objetos: enquanto nada mais mudar, o tempo é o mesmo.
+        contexto = (camadas, otim, self.vars, gc.PERFIL, g.BED_W, g.BED_H, g.ORIGEM)
+        antigo, velhos = getattr(self, "_tempos_abas", (None, {}))
+        velhos = velhos if antigo == contexto else {}
+        self._tempos_abas = (contexto, novos := {})
+        origem = abas
+        abas = [None if id(sn) in velhos else self.snaps_saida(list(sn), self.vars) for sn in abas]
 
         def conta():
             por_aba = []
-            for sn in abas:
+            for bruto, sn in zip(origem, abas):
+                if sn is None:
+                    novos[id(bruto)] = velhos[id(bruto)]
+                    por_aba.append(velhos[id(bruto)][1])
+                    continue
                 try:
                     por_aba.append(pc.gerar(sn, camadas, **otim).tempo_s if sn else 0.0)
                 except Exception:  # aba com algo que não gera percurso: fica sem tempo
                     por_aba.append(None)
+                novos[id(bruto)] = (bruto, por_aba[-1])  # a referência segura o id
             self._tempo_pronto.emit(ger, atual, por_aba)
 
         if not hasattr(self, "_tempo_ponte"):
@@ -847,6 +859,32 @@ class MainWindow(QMainWindow):
         self._remember_dir(path)
         return True
 
+    def editar_campo(self, linha, coluna, texto):
+        """Valor digitado na tabela do painel: troca a célula e redesenha os textos variáveis."""
+        d = self.vars
+        if not (0 <= linha < len(d.linhas) and 0 <= coluna < len(d.colunas)):
+            return
+        ln = list(d.linhas[linha])
+        ln[coluna] = texto[:vr.MAX_CELULA]
+        linhas = d.linhas[:linha] + (tuple(ln),) + d.linhas[linha + 1:]
+        self.set_vars(replace(d, linhas=linhas, linha_atual=linha), f"Campo {{{d.colunas[coluna]}}}")
+
+    def novo_campo(self, nome=None) -> bool:
+        """Cria a coluna `nome` (sem planilha: uma linha só). O texto na mesa usa {nome}."""
+        if nome is None:
+            nome, ok = QInputDialog.getText(self, "Novo campo", "Nome do campo (use no texto como {Nome}):")
+            if not ok:
+                return False
+        nome = nome.strip().strip("{}").strip()
+        d = self.vars
+        if not nome or nome in ("n", "data", "hora", "linha") or ":" in nome or "{" in nome or "}" in nome \
+                or nome.casefold() in (c.casefold() for c in d.colunas) or len(d.colunas) >= vr.MAX_COLUNAS:
+            self.show_error("Novo campo", "Nome inválido ou já existe (não use n, data, hora, linha, : ou chaves).")
+            return False
+        linhas = tuple(ln + ("",) for ln in d.linhas) or (("",),)
+        self.set_vars(replace(d, colunas=d.colunas + (nome,), linhas=linhas), f"Novo campo {{{nome}}}")
+        return True
+
     def _carregar_csv_dialogo(self):
         path, _ = QFileDialog.getOpenFileName(self, "Carregar planilha", self._last_dir(),
                                               "Planilha CSV (*.csv *.txt)")
@@ -1039,7 +1077,7 @@ class MainWindow(QMainWindow):
                 f[k].setEnabled(c.modo != "linha")
             f["varrer_y"].setChecked(abs(c.angulo_graus % 180 - 90) < 0.5)
             f["varrer_y"].setEnabled(c.modo != "linha")
-            for k in ("bidirecional", "hachura_cruzada", "preencher_juntas"):
+            for k in ("bidirecional", "hachura_cruzada", "preencher_juntas", "flood_fill"):
                 f[k].setChecked(getattr(c, k))
                 f[k].setEnabled(c.modo != "linha")
             f["modo_imagem"].setCurrentIndex(max(0, f["modo_imagem"].findData(c.modo_imagem)))
@@ -1056,11 +1094,19 @@ class MainWindow(QMainWindow):
             for k in ("meio_tom_cpi", "meio_tom_angulo"):
                 f[k].setValue(getattr(c, k))
                 f[k].setEnabled(c.modo == "imagem")
-            for k in ("entrada_mm", "saida_corte_mm"):
+            for k in ("entrada_mm", "saida_corte_mm", "perf_corte_mm", "perf_salto_mm"):
                 f[k].setValue(getattr(c, k))
                 f[k].setEnabled(c.modo == "linha")
+            for k in self.CAMPOS_DO_MODO:  # só aparece o que vale no modo da camada (menos campos para procurar)
+                self.layer_form_layout.setRowVisible(f[k], f[k].isEnabled())
         self._encher_subcamadas(c)
         self._syncing = False
+
+    CAMPOS_DO_MODO = ("intervalo_mm", "kerf_mm", "angulo_graus", "angulo_inc_graus", "sobrevarredura_mm", "varrer_y",
+                      "bidirecional", "hachura_cruzada", "preencher_juntas", "flood_fill", "modo_imagem", "limiar_pct",
+                      "negativo", "brilho_pct", "contraste_pct", "gama", "guias_qtd", "guias_mm", "sobrecorte_mm",
+                      "meio_tom_cpi", "meio_tom_angulo", "entrada_mm", "saida_corte_mm", "perf_corte_mm",
+                      "perf_salto_mm")
 
     # ---------- subcamadas ----------
     def _encher_subcamadas(self, c):
@@ -1147,7 +1193,7 @@ class MainWindow(QMainWindow):
             value = w.text().strip() or lid
         elif field == "modo":
             value = w.currentText().lower()
-        elif field in ("air", "bidirecional", "hachura_cruzada", "preencher_juntas", "negativo"):
+        elif field in ("air", "bidirecional", "hachura_cruzada", "preencher_juntas", "flood_fill", "negativo"):
             value = w.isChecked()
         elif field == "modo_imagem":
             value = w.currentData()
@@ -1588,6 +1634,58 @@ class MainWindow(QMainWindow):
         if not campos:
             return False
         return self.set_layer_fields(camada.id, campos, "Ajustar imagem")
+
+    def recortar_imagem(self) -> bool:
+        """Recorta a imagem selecionada pela(s) forma(s) fechada(s) selecionada(s) junto: o que fica fora some."""
+        from PySide6.QtCore import QBuffer, QIODevice
+        from PySide6.QtGui import QImage, QPainter
+        sel = self._sel()
+        imgs = [s for s in sel if isinstance(s, ob.ImageShape)]
+        area = QPainterPath()
+        for s in sel:
+            if not isinstance(s, ob.ImageShape) and not fm.tem_aberto(s.path()):
+                area = area.united(s.sceneTransform().map(s.path()))
+        if len(imgs) != 1 or area.isEmpty():
+            self.statusBar().showMessage("Recortar imagem: selecione uma imagem e a forma fechada que serve de molde.")
+            return False
+        img = imgs[0]
+        q, r = img.extra.qimage, img.path().boundingRect()
+        inv, ok = img.sceneTransform().inverted()
+        px = QTransform.fromTranslate(-r.left(), -r.top()) * QTransform.fromScale(q.width() / r.width(),
+                                                                                  q.height() / r.height())
+        molde = (inv * px).map(area) if ok else QPainterPath()  # molde em pixels da imagem
+        corte = molde.boundingRect().toAlignedRect().intersected(q.rect())
+        if corte.isEmpty():
+            self.statusBar().showMessage("Recortar imagem: a forma não está em cima da imagem.")
+            return False
+        novo = QImage(corte.size(), QImage.Format_ARGB32)
+        novo.fill(Qt.transparent)  # transparente não grava
+        p = QPainter(novo)
+        p.translate(-corte.left(), -corte.top())
+        p.setClipPath(molde)
+        p.drawImage(0, 0, q)
+        p.end()
+        buf = QBuffer()
+        buf.open(QIODevice.WriteOnly)
+        novo.save(buf, "PNG")
+        res = imgimp.from_bytes(bytes(buf.data()), img.extra.arquivo)
+        canto = px.inverted()[0].mapRect(QRectF(corte))  # de volta às unidades da imagem
+
+        def do():
+            it = ob.ImageShape(res.imagem, canto.width(), canto.height(), img.name, img.layer, img.color)
+            it.setTransform(QTransform.fromTranslate(canto.left(), canto.top()) * img.sceneTransform())
+            it.setZValue(img.zValue())
+            scene = self.canvas.scene
+            scene.addItem(it)
+            it.stackBefore(img)  # fica no lugar da original, atrás do molde
+            scene.removeItem(img)
+            scene.clearSelection()
+            it.setSelected(True)
+            self._rebuild_objects()
+
+        self._edit("Recortar imagem", do)
+        self.statusBar().showMessage("Imagem recortada. A forma continua na mesa (serve para cortar o contorno).")
+        return True
 
     def ask_salvar_bitmap(self, sugestao):
         caminho, _ = QFileDialog.getSaveFileName(self, "Salvar bitmap processado", sugestao, "Imagem PNG (*.png)")
@@ -2484,7 +2582,8 @@ class MainWindow(QMainWindow):
         rects = [ob.geom_rect(s) for s in alvo]
         try:
             pos = dsp.dispor([(r.width(), r.height()) for r in rects], g.BED_W, g.BED_H, v["espaco"], v["margem"],
-                             v["girar"], [(o.x(), o.y(), o.width(), o.height()) for o in ocup])
+                             [v["girar"] and not isinstance(s, ob.GroupShape) for s in alvo],  # grupo = peça c/ gravação
+                             [(o.x(), o.y(), o.width(), o.height()) for o in ocup])
         except ValueError as e:
             self.show_error("Disposição automática", str(e))
             return False
@@ -2502,6 +2601,100 @@ class MainWindow(QMainWindow):
         fora = sum(p is None for p in pos)
         self.statusBar().showMessage(f"Disposição automática: {len(pos) - fora} peça(s) arrumada(s)"
                                      + (f"; {fora} não couberam e ficaram onde estavam." if fora else "."))
+        return True
+
+    def _org_agrupar_contidos(self, shapes):
+        """Peça cujo retângulo cabe dentro de outra vira um grupo com ela (não desmonta ao reposicionar)."""
+        rects = [ob.geom_rect(s) for s in shapes]
+        usados = [False] * len(shapes)
+        unidades = []
+        for i in sorted(range(len(shapes)), key=lambda k: -rects[k].width() * rects[k].height()):
+            if usados[i]:
+                continue
+            usados[i] = True
+            area_i = rects[i].width() * rects[i].height()
+            dentro = [j for j in range(len(shapes)) if j != i and not usados[j] and rects[i].contains(rects[j])
+                      and rects[j].width() * rects[j].height() < 0.9 * area_i]   # só o bem menor (gravação dentro)
+            for j in dentro:
+                usados[j] = True
+            unidades.append(ob.group([shapes[i]] + [shapes[j] for j in dentro]) if dentro else shapes[i])
+        return unidades
+
+    def _org_empacotar(self, unidades, esp, margem, girar):
+        """Empacota no mínimo de chapas e encosta cada chapa no canto inferior esquerdo (origem da máquina).
+        Devolve (chapas, sobra): sobra = peças maiores que a área útil, que ficam como estavam."""
+        uw, uh = g.BED_W - 2 * margem, g.BED_H - 2 * margem
+
+        def cabe(u):
+            r = ob.geom_rect(u)
+            gira = girar and not isinstance(u, ob.GroupShape)
+            return (r.width() <= uw and r.height() <= uh) or (gira and r.height() <= uw and r.width() <= uh)
+        restante, chapas = [u for u in unidades if cabe(u)], []
+        sobra = [u for u in unidades if not cabe(u)]
+        while restante:
+            rs = [ob.geom_rect(u) for u in restante]
+            sizes = [(r.width(), r.height()) for r in rs]
+            gl = [girar and not isinstance(u, ob.GroupShape) for u in restante]   # grupo não gira (mantém orientação)
+            pos = dsp.dispor(sizes, g.BED_W, g.BED_H, esp, margem, gl)
+            ch, prox = [], []
+            for u, r, p in zip(restante, rs, pos):
+                if p is None:
+                    prox.append(u)
+                    continue
+                x, y, girada = p
+                if girada:
+                    ob.rotate([u], 90, r.center())
+                    r = ob.geom_rect(u)
+                ob.move_by([u], x - r.left(), y - r.top())
+                ch.append(u)
+            if not ch:
+                return None
+            chapas.append(ch)
+            restante = prox
+        for ch in chapas:
+            b = ob.bounds(ch)
+            ob.move_by(ch, margem - b.left(), (g.BED_H - margem) - b.bottom())
+        return chapas, sobra
+
+    def organizar_todas_chapas(self, v=None) -> bool:
+        """Junta as peças de TODAS as chapas e reaproveita no mínimo de chapas, no canto inferior esquerdo."""
+        atual = self._pagina_da_mesa()[0]
+        por_chapa = [atual if i == self.pagina_atual else pg[0] for i, pg in enumerate(self.paginas)]
+        if not any(por_chapa):
+            self.statusBar().showMessage("Organizar em todas as chapas: não há peças.")
+            return False
+        v = v or self.ask_valores("Organizar em todas as chapas", [
+            ("espaco", "Espaço entre as peças", 3.0, (0, 100, 2, " mm")),
+            ("margem", "Margem até a borda", 3.0, (0, 500, 2, " mm")),
+            ("girar", "Permitir girar 90° (peças soltas)", True, None)],
+            "Junta as peças de todas as chapas e reaproveita no mínimo de chapas, encostando no canto inferior "
+            "esquerdo (origem da máquina). Cada peça com algo dentro vira um grupo para não desmontar. "
+            "Âncoras e bloqueios são desfeitos nesta operação.")
+        if not v:
+            return False
+        # "tem algo dentro" só vale na MESMA chapa: chapas diferentes usam as mesmas coordenadas da mesa
+        unidades = [u for snaps in por_chapa for u in self._org_agrupar_contidos([ob.from_snapshot(s) for s in snaps])]
+        res = self._org_empacotar(unidades, v["espaco"], v["margem"], v["girar"])
+        if res is None:
+            self.show_error("Organizar em todas as chapas", "Não foi possível arrumar as peças.")
+            return False
+        chapas, sobra = res
+        novas = [tuple(s.snapshot() for s in ch) for ch in chapas]
+        if sobra:   # maiores que a área útil (ex.: linha guia da largura da mesa): ficam intactas numa chapa à parte
+            novas.append(tuple(s.snapshot() for s in sobra))
+        if not novas:
+            return False
+
+        def fazer():
+            self.paginas = [None] + [(snaps, (), set()) for snaps in novas[1:]]
+            self.nomes_paginas = [f"Chapa {i + 1}" for i in range(len(chapas))] + (["Não couberam"] if sobra else [])
+            self.pagina_atual = 0
+            self._colocar_objetos(novas[0], (), (), set())
+        self._edit("Organizar em todas as chapas", fazer)
+        self._atualizar_abas()
+        self.statusBar().showMessage(f"Organizado em {len(chapas)} chapa(s), no canto inferior esquerdo."
+                                     + (f" {len(sobra)} peça(s) maiores que a chapa ficaram na aba 'Não couberam'."
+                                        if sobra else ""))
         return True
 
     def encostar(self, lado) -> bool:
@@ -3468,7 +3661,8 @@ class MainWindow(QMainWindow):
     def import_dialog(self):
         path, _ = QFileDialog.getOpenFileName(
             self, "Importar", self._last_dir(),
-            "Arquivos suportados (*.svg *.dxf *.pdf *.ai *.png *.jpg *.jpeg);;SVG (*.svg);;DXF (*.dxf);;"
+            "Arquivos suportados (*.svg *.dxf *.pdf *.ai *.plt *.hpgl *.png *.jpg *.jpeg);;SVG (*.svg);;"
+            "DXF (*.dxf);;HPGL / PLT (*.plt *.hpgl);;"
             "PDF e Illustrator (*.pdf *.ai);;"
             "Imagens (*.png *.jpg *.jpeg)")
         if path:
@@ -3476,14 +3670,16 @@ class MainWindow(QMainWindow):
 
     def import_path(self, path) -> bool:
         ext = os.path.splitext(path)[1].lower()
-        if ext not in (".svg", ".dxf", ".pdf", ".ai"):
+        if ext not in (".svg", ".dxf", ".pdf", ".ai", ".plt", ".hpgl"):
             return self.import_image(path)  # tipo real decidido pelo conteúdo (assinatura PNG/JPEG)
         try:
             if ext in (".pdf", ".ai"):
                 res = pdfimp.load(path)
+            elif ext in (".plt", ".hpgl"):
+                res = hpgl.load(path, g.BED_H)
             else:
                 res = svg.load(path) if ext == ".svg" else dxf.load(path, g.BED_H)
-        except (svg.SvgInvalido, dxf.DxfInvalido, pdfimp.PdfInvalido, OSError) as e:
+        except (svg.SvgInvalido, dxf.DxfInvalido, pdfimp.PdfInvalido, hpgl.HpglInvalido, OSError) as e:
             self.show_error(f"Não foi possível importar o {ext[1:].upper()}", str(e))
             return False
         self._remember_dir(path)
@@ -3613,7 +3809,8 @@ class MainWindow(QMainWindow):
             return True
         arquivos = [u.toLocalFile() for u in md.urls() if u.isLocalFile()] if md.hasUrls() else []
         arquivos = [a for a in arquivos if os.path.splitext(a)[1].lower() in
-                    (".png", ".jpg", ".jpeg", ".svg", ".dxf", ".pdf", ".ai") and os.path.isfile(a)]
+                    (".png", ".jpg", ".jpeg", ".svg", ".dxf", ".pdf", ".ai", ".plt",
+                                                        ".hpgl") and os.path.isfile(a)]
         if arquivos:
             return any([self.import_path(a) for a in arquivos])
         texto = md.text().strip() if md.hasText() else ""
@@ -3639,7 +3836,8 @@ class MainWindow(QMainWindow):
         if projetos:
             return self._maybe_save() and self.open_path(projetos[0])
         aceitos = [a for a in arquivos if os.path.splitext(a)[1].lower() in
-                   (".png", ".jpg", ".jpeg", ".svg", ".dxf", ".pdf", ".ai") and os.path.isfile(a)]
+                   (".png", ".jpg", ".jpeg", ".svg", ".dxf", ".pdf", ".ai", ".plt",
+                                                        ".hpgl") and os.path.isfile(a)]
         if arquivos and not aceitos:
             self.show_error("Arquivo não suportado", "Solte projeto (.rbl), SVG, DXF, PDF, AI, PNG ou JPG.")
             return False
@@ -4080,6 +4278,7 @@ class MainWindow(QMainWindow):
             "bitmap": self._act("Converter em &bitmap", shortcut="Ctrl+Shift+B", slot=lambda: self.converter_em_bitmap()),
             "tracar": self._act("&Traçar imagem…", shortcut="Alt+T", slot=lambda: self.tracar_imagem()),
             "ajustar_imagem": self._act("Ajustar &imagem…", shortcut="Alt+I", slot=lambda: self.ajustar_imagem()),
+            "recortar_imagem": self._act("&Recortar imagem pela forma", slot=lambda: self.recortar_imagem()),
             "salvar_bitmap": self._act("Salvar bitmap processado…", slot=lambda: self.salvar_bitmap_processado()),
             "texto_caminho": self._act("Aplicar caminho ao te&xto…", slot=lambda: self.texto_no_caminho())}
         selm = QMenu("Selecionar &formas", self)
@@ -4093,7 +4292,7 @@ class MainWindow(QMainWindow):
         menu("&Editar", [A["undo"], A["redo"], self.act_historico, None, E["cut"], A["copy"], A["paste"], E["paste_in_place"],
                          self.act_duplicate, A["delete"], self.act_rename, None,
                          A["select_all"], E["invert"], selm.menuAction(), None, self.act_edit_text, self.act_curves,
-                         E["bitmap"], E["tracar"], E["ajustar_imagem"], E["salvar_bitmap"], E["texto_caminho"], None, E["close"], E["close_tol"], E["juntar"], E["otimizar"], E["dups"], E["reverse"], None, A["settings"],
+                         E["bitmap"], E["tracar"], E["ajustar_imagem"], E["recortar_imagem"], E["salvar_bitmap"], E["texto_caminho"], None, E["close"], E["close_tol"], E["juntar"], E["otimizar"], E["dups"], E["reverse"], None, A["settings"],
                          self._act("Teclas de &atalho…", slot=lambda: self.editar_atalhos())])
         formas_m = self._menu_formas_prontas()
         formas_m.setTitle("Desenhar &forma")
@@ -4107,7 +4306,7 @@ class MainWindow(QMainWindow):
         formas_m.addAction(self._act("Criar código de &barras EAN-13…", slot=lambda: self.criar_ean13()))
         self.menu_ferramentas = menu("&Ferramentas", [formas_m.menuAction()] + [self.tools[k] for k in ("select", "node", "pen", "rect", "ellipse",
                                                        "polygon", "star", "text", "measure", "trim", "bolear")] + [None, self.act_render_mdf, self.act_forma, None] + self.acts_bool + [None, E["juntar"], E["close"], E["close_tol"], E["otimizar"], None, self.act_snap,
-                                                                     self.act_medidas])
+                                                                     self.act_medidas, self.act_mostrar_grade])
         org = []
         for mode, text in (("left", "Alinhar à esquerda"), ("hcenter", "Alinhar centros na horizontal"),
                            ("right", "Alinhar à direita"), ("top", "Alinhar ao topo"),
@@ -4157,6 +4356,10 @@ class MainWindow(QMainWindow):
         self.act_dispor = self._act("Disposição &automática na mesa…", "grid_array", shortcut="Ctrl+Alt+D",
                                     slot=lambda: self.dispor_na_mesa())
         self.act_dispor.setToolTip("Arruma as peças na mesa sem sobrepor, com espaço e margem (nesting)")
+        self.act_dispor_todas = self._act("Organizar em &todas as chapas…", "grid_array",
+                                          slot=lambda: self.organizar_todas_chapas())
+        self.act_dispor_todas.setToolTip("Junta as peças de todas as chapas e reaproveita no mínimo de chapas, "
+                                         "no canto inferior esquerdo (origem da máquina)")
         self.act_reunir_h = self._act("Reunir em &H (encostar lado a lado)", slot=lambda: self.reunir(True))
         self.act_reunir_v = self._act("Reunir em &V (encostar um sobre o outro)", slot=lambda: self.reunir(False))
         self.act_dois_pontos = self._act("Dimensionar/rotacionar por &dois pontos", shortcut="Ctrl+2",
@@ -4165,8 +4368,8 @@ class MainWindow(QMainWindow):
         self.canvas.view.pontoColetado.connect(self._ponto_coletado)
         self.act_slots = self._act("Redimensionar &slots…", slot=lambda: self.redimensionar_slots())
         self.act_slots.setToolTip("Muda a largura dos encaixes para a espessura real da chapa")
-        org += [None, self.act_reunir_h, self.act_reunir_v, self.act_dispor, self.act_slots, self.act_dois_pontos,
-                self.act_contorno_redor, self.act_encaixar]
+        org += [None, self.act_reunir_h, self.act_reunir_v, self.act_dispor, self.act_dispor_todas, self.act_slots,
+                self.act_dois_pontos, self.act_contorno_redor, self.act_encaixar]
         self.act_bloquear = self._act("&Bloquear formas selecionadas", slot=lambda: self.bloquear(True))
         self.act_desbloquear = self._act("Desb&loquear formas selecionadas", slot=lambda: self.bloquear(False))
         org += [None, self.act_prender, self.act_soltar, None, self.act_bloquear, self.act_desbloquear]
@@ -4240,6 +4443,7 @@ class MainWindow(QMainWindow):
         instalar_dicas(self.barra_principal, {"pan": self.tools["pan"]}, lambda: ler_pref(self.settings, "dicas_animadas"))
         self._agrupar_barras()
         self.menu_ferramentas.addAction(self.act_camera)
+        self.menu_ferramentas.addAction(self.act_celular)
         self.menu_plugins = self.menu_ferramentas.addMenu("&Plugins")  # plugins só acrescentam itens aqui
         self.menu_ferramentas.insertSeparator(self.menu_plugins.menuAction())
         plugins.carregar(self, self.menu_plugins)
@@ -4255,7 +4459,7 @@ class MainWindow(QMainWindow):
                                None, A["select_all"], None, self.act_group, self.act_ungroup, self.act_abrir_grupo,
                                self.act_fechar_grupo, self.act_bloquear, None, self.act_curves, E["juntar"], E["close"],
                                E["bitmap"], None,
-                               self.act_preview, E["tracar"], E["ajustar_imagem"], E["salvar_bitmap"], None,
+                               self.act_preview, E["tracar"], E["ajustar_imagem"], E["recortar_imagem"], E["salvar_bitmap"], None,
                                self.act_encaixar, alinhar.menuAction(), self.act_rename]
         view = self.canvas.view
         view.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -4306,6 +4510,8 @@ class MainWindow(QMainWindow):
         self.act_camera = self._act("Câmera (webcam) para posicionar…", "camera", slot=lambda: self.abrir_camera())
         self.act_camera.setToolTip("Câmera: a foto da mesa (webcam) vira o fundo do desenho para posicionar a gravação")
         main.addAction(self.act_camera)
+        self.act_celular = self._act("Controle pelo celular…", "camera", slot=lambda: self.abrir_controle_celular())
+        self.act_celular.setToolTip("Acompanhar o corte, pausar, continuar, parar, mover e ver a câmera pelo celular")
         main.addSeparator()
         for a in [self.act_group, self.act_ungroup, None, *alinhar_dist_esp[8:], self.act_espelho_linha, None,
                   act_centros, *alinhar_dist_esp[:8]]:
@@ -4408,11 +4614,24 @@ class MainWindow(QMainWindow):
         self.act_medidas.setChecked(self.settings.value("mostrar_medidas", True, type=bool))
         view.medidas.set_ativo(self.act_medidas.isChecked())
         A["medidas"] = self.act_medidas
+        self.act_mostrar_grade = self._act("Mostrar &grade", "grade", shortcut="F11")
+        self.act_mostrar_grade.setCheckable(True)
+        self.act_mostrar_grade.setToolTip("Mostrar grade (F11): liga e desliga as linhas da grade na mesa")
+
+        def _grade(on):
+            view.mostrar_grade = on
+            self.settings.setValue("mostrar_grade", on)
+            view.resetCachedContent()
+            view.viewport().update()
+        self.act_mostrar_grade.toggled.connect(_grade)
+        self.act_mostrar_grade.setChecked(self.settings.value("mostrar_grade", True, type=bool))
+        _grade(self.act_mostrar_grade.isChecked())
+        A["grade_mesa"] = self.act_mostrar_grade
         self.act_forma = self._act("&Forma com medidas exatas…", shortcut="Ctrl+Shift+F", slot=self._forma_dialogo)
         self.act_forma.setToolTip("Círculo por diâmetro ou raio, elipse, retângulo com raio de canto ou polígono, "
                                   "com centro exato (Ctrl+Shift+F)")
         for k in ("new", "open", "save", None, "import", "export", None, "undo", "redo", None,
-                  "copy", "paste", "delete", None, "zoom_in", "zoom_out", "zoom_fit", "snap", "medidas", "preview", None,
+                  "copy", "paste", "delete", None, "zoom_in", "zoom_out", "zoom_fit", "snap", "medidas", "grade_mesa", "preview", None,
                   "settings"):
             main.addSeparator() if k is None else main.addAction(A[k])
 
@@ -4587,6 +4806,21 @@ class MainWindow(QMainWindow):
         if not self.toolBarBreak(self.barra_texto):
             self.insertToolBarBreak(self.barra_texto)
 
+    def adicionar_fontes(self, arquivos=None):
+        """Escolhe .ttf/.otf, copia para a pasta de fontes do RedBlack e já aparecem na lista de fontes."""
+        if arquivos is None:
+            arquivos, _ = QFileDialog.getOpenFileNames(self, "Adicionar fontes", self._last_dir(),
+                                                       "Fontes (*.ttf *.otf *.ttc)")
+        if not arquivos:
+            return []
+        familias, ruins = tx.adicionar_fontes(arquivos)
+        msg = (f"{len(set(familias))} fonte(s) adicionada(s): {', '.join(sorted(set(familias)))}" if familias
+               else "Nenhuma fonte adicionada")
+        if ruins:
+            msg += f" — não são fontes válidas: {', '.join(ruins)}"
+        self.statusBar().showMessage(msg, 15000)
+        return familias
+
     def _barra_texto(self):
         """Propriedades do texto selecionado, editáveis direto (como no programa de referência)."""
         from PySide6.QtWidgets import QFontComboBox
@@ -4622,6 +4856,13 @@ class MainWindow(QMainWindow):
             if rot:
                 tb.addWidget(QLabel(rot))
             tb.addWidget(t[chave])
+            if chave == "fonte":
+                b = QToolButton()
+                b.setText("+")
+                b.setAccessibleName("Adicionar fontes")
+                b.setToolTip("Adicionar fontes (.ttf / .otf) ao RedBlack, sem instalar no Windows")
+                b.clicked.connect(self.adicionar_fontes)
+                tb.addWidget(b)
         t["fonte"].currentFontChanged.connect(lambda f: self._texto_campo("fonte", f.family()))
         t["altura_mm"].valueChanged.connect(lambda v: self._texto_campo("altura_mm", v))
         t["espacamento"].valueChanged.connect(lambda v: self._texto_campo("espacamento", v))
@@ -4850,6 +5091,8 @@ class MainWindow(QMainWindow):
                                                                 "Contador do texto variável"))
         p.avancarPedido.connect(self.avancar_mesa)
         p.limparPedido.connect(lambda: self.set_vars(vr.DadosVariaveis(), "Remover planilha"))
+        p.celulaEditada.connect(self.editar_campo)
+        p.campoPedido.connect(lambda: self.novo_campo())
         self.preview_panel = PainelPrevia()
         self.preview_dock = self._dock("Prévia do percurso", self.preview_panel, Qt.BottomDockWidgetArea)
         self.preview_dock.hide()  # só abre pela ação Prévia (Alt+P)
@@ -4934,7 +5177,7 @@ class MainWindow(QMainWindow):
         order.addStretch(1)
         v.addLayout(order)
 
-        form = QFormLayout()
+        form = self.layer_form_layout = QFormLayout()
         f = self.layer_form = {}
         f["nome"] = QLineEdit()
         f["nome"].editingFinished.connect(lambda: self._on_layer_form("nome"))
@@ -4957,6 +5200,8 @@ class MainWindow(QMainWindow):
             ("sobrecorte_mm", "Sobrecorte", cm.LIMITES["sobrecorte_mm"], " mm", 2),
             ("entrada_mm", "Entrada do corte (lead-in)", cm.LIMITES["entrada_mm"], " mm", 2),
             ("saida_corte_mm", "Saída do corte (lead-out)", cm.LIMITES["saida_corte_mm"], " mm", 2),
+            ("perf_corte_mm", "Perfuração: corta", cm.LIMITES["perf_corte_mm"], " mm", 2),
+            ("perf_salto_mm", "Perfuração: pula", cm.LIMITES["perf_salto_mm"], " mm", 2),
             ("limiar_pct", "Limiar da imagem", cm.LIMITES["limiar_pct"], " %", 0),
             ("brilho_pct", "Brilho da imagem", cm.LIMITES["brilho_pct"], " %", 0),
             ("contraste_pct", "Contraste da imagem", cm.LIMITES["contraste_pct"], " %", 0),
@@ -4992,7 +5237,11 @@ class MainWindow(QMainWindow):
                                   "Para materiais que clareiam ao gravar"),
                                  ("preencher_juntas", "Preencher todas as formas de uma vez",
                                   "Uma varredura só para todos os objetos da camada (menos idas e vindas); "
-                                  "desligado = uma forma (letra) por vez, sem atravessar o vão entre elas")):
+                                  "desligado = uma forma (letra) por vez, sem atravessar o vão entre elas"),
+                                 ("flood_fill", "Flood Fill (só onde o desenho passa, como no LightBurn)",
+                                  "Grava região por região: termina um pedaço e vai ao mais perto, sem passar o "
+                                  "laser por cima do vazio (pernas de letras, furos). Igual ao Flood Fill do "
+                                  "LightBurn. Pode varrer de baixo para cima em algumas regiões")):
             cb = QCheckBox(txt)
             cb.setToolTip(dica)
             cb.toggled.connect(lambda _=False, k=chave: self._on_layer_form(k))
@@ -5015,6 +5264,9 @@ class MainWindow(QMainWindow):
         f["entrada_mm"].setToolTip("Modo Linha: o corte começa nesta distância, numa reta perpendicular do lado da "
                                    "sobra, para a marca do início não ficar na peça (não vale com guias)")
         f["saida_corte_mm"].setToolTip("Modo Linha: ao terminar, o laser segue esta distância para o lado da sobra")
+        for k in ("perf_corte_mm", "perf_salto_mm"):
+            f[k].setToolTip("Modo Linha: picote para destacar ou dobrar (ex.: corta 2 mm, pula 1 mm). Vale quando "
+                            "os dois são maiores que zero; não se combina com guias, sobrecorte nem entrada/saída")
         f["angulo_graus"].setToolTip("0 = linhas horizontais, 90 = verticais (ex.: frisos verticais)")
         f["sobrevarredura_mm"].setToolTip("O laser passa apagado esta distância além de cada linha de preenchimento, "
                                           "para acelerar e frear fora da peça (precisa caber na mesa)")
@@ -5054,6 +5306,68 @@ class MainWindow(QMainWindow):
             self._dlg_camera = DialogoCamera(self, self.settings, self.canvas.view)
         self._dlg_camera.show()
         self._dlg_camera.raise_()
+
+    def abrir_controle_celular(self):
+        """Liga a página do celular (se ainda não estiver) e mostra endereço, PIN e QR code."""
+        from PySide6.QtGui import QImage, QPainter, QPixmap
+        from PySide6.QtWidgets import QVBoxLayout
+        from .controle_celular import ControleCelular
+        from .. import qrcode_rb
+        if getattr(self, "controle_celular", None) is None:
+            try:
+                self.controle_celular = ControleCelular(self)
+            except OSError as e:
+                self.show_error("Controle pelo celular", f"Não deu para abrir a porta da rede: {e}")
+                return
+            if getattr(self, "_dlg_camera", None) is None and self.settings.value("camera/dispositivo", ""):
+                from .camera import DialogoCamera
+                self._dlg_camera = DialogoCamera(self, self.settings, self.canvas.view)
+                self._dlg_camera._ligar()  # câmera ligada sem abrir a janela: as imagens vão para o celular
+        cc = self.controle_celular
+        url = cc.endereco
+        m = qrcode_rb.matriz(url)
+        n, px = len(m), 6
+        img = QImage((n + 8) * px, (n + 8) * px, QImage.Format_RGB32)
+        img.fill(Qt.white)
+        p = QPainter(img)
+        for y, lin in enumerate(m):
+            for x, v in enumerate(lin):
+                if v:
+                    p.fillRect((x + 4) * px, (y + 4) * px, px, px, Qt.black)
+        p.end()
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Controle pelo celular")
+        lay = QVBoxLayout(dlg)
+        qr = QLabel()
+        qr.setPixmap(QPixmap.fromImage(img))
+        qr.setAlignment(Qt.AlignCenter)
+        qr.setAccessibleName("QR code do endereço")
+        lay.addWidget(qr)
+        info = QLabel(f"<p>No celular (mesmo Wi-Fi), aponte a câmera para o QR code ou abra:<br><b>{url}</b></p>"
+                      f"<p style='font-size:20pt'>PIN: <b>{cc.pin}</b></p>"
+                      "<p>Pelo celular: acompanhar, Pausar, Continuar, PARAR, mover o cabeçote e ver a câmera.<br>"
+                      "Mover só com \"Liberar controle\" e o trabalho parado. Iniciar trabalho só pelo PC.<br>"
+                      "Na 1ª vez o Windows pergunta sobre a rede: clique em <b>Permitir acesso</b>.</p>")
+        info.setWordWrap(True)
+        info.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        lay.addWidget(info)
+        h = QHBoxLayout()
+        desligar = QPushButton("Desligar o controle pelo celular")
+        fechar = QPushButton("Fechar (continua ligado)")
+        fechar.setDefault(True)
+        h.addWidget(desligar)
+        h.addWidget(fechar)
+        lay.addLayout(h)
+
+        def _desligar():
+            cc.parar()
+            self.controle_celular = None
+            self.statusBar().showMessage("Controle pelo celular desligado.")
+            dlg.accept()
+        desligar.clicked.connect(_desligar)
+        fechar.clicked.connect(dlg.accept)
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        dlg.show()  # não modal: dá para seguir usando o programa com a janela do QR aberta
 
     def ajustes_camada_janela(self):
         """Duplo clique na camada: os ajustes dela numa janela grande (como no LightBurn); ao fechar voltam ao
@@ -5564,6 +5878,10 @@ class MainWindow(QMainWindow):
         self.chk_ar_todo.setChecked(self.settings.value("ar_trabalho_todo", True, type=bool))
         self.chk_ar_todo.toggled.connect(lambda on: self.settings.setValue("ar_trabalho_todo", on))
         v.addWidget(self.chk_ar_todo)
+        self.chk_so_selecao = QCheckBox("Só o que está selecionado")  # não é lembrada: sempre começa desligada
+        self.chk_so_selecao.setToolTip("Enquadrar, Contorno das peças e Iniciar usam só os objetos selecionados na mesa "
+                                       "(ex.: refazer uma peça da chapa). A aba não é marcada como feita")
+        v.addWidget(self.chk_so_selecao)
         fraco = QHBoxLayout()
         fraco.addWidget(self.chk_sons)
         fraco.addWidget(self.btn_ar)
@@ -6350,11 +6668,18 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("PARADO: reset enviado (movimento parado e laser apagado).")
             self._atualizar_maquina()
 
+    def _snaps_do_trabalho(self) -> list:
+        """O que vai para a máquina: tudo, ou só os objetos selecionados se a opção estiver marcada."""
+        so_sel = self.chk_so_selecao.isChecked()
+        return self.snaps_saida([s.snapshot() for s in self.canvas.view.shapes() if not so_sel or s.isSelected()],
+                                self.vars)
+
     def gcode_do_trabalho(self):
         """(texto do G-code, caixa da gravação em mm da máquina (x0, y0, x1, y1), info) do documento atual."""
-        snaps = self.snaps_saida([s.snapshot() for s in self.canvas.view.shapes()], self.vars)
+        snaps = self._snaps_do_trabalho()
         if not snaps:
-            raise gc.GcodeInvalido("Nada para gravar.")
+            raise gc.GcodeInvalido("\"Só o que está selecionado\" está marcado, mas nada está selecionado."
+                                   if self.chk_so_selecao.isChecked() else "Nada para gravar.")
         perc = pc.gerar(snaps, self.layers, **self.otimizacao())
         texto = gc.gerar(perc, self.layers, rotativo=self.rotativo)
         if self.chk_ar_todo.isChecked():
@@ -6375,7 +6700,7 @@ class MainWindow(QMainWindow):
         sem gerar o percurso (que numa imagem grande leva dezenas de segundos). None se não houver nada."""
         saida = {c.id for c in self.layers if c.saida}
         caixa = QRectF()
-        for snap in self.snaps_saida([s.snapshot() for s in self.canvas.view.shapes()], self.vars):
+        for snap in self._snaps_do_trabalho():
             for path, tf, layer, _ in pc.folhas(snap):
                 if layer in saida or cm.base_id(layer) in saida:
                     r = tf.mapRect(path.boundingRect())
@@ -6452,7 +6777,7 @@ class MainWindow(QMainWindow):
         camadas = {c.id: c for c in self.layers}
         W, H = gc.area(gc.PERFIL)
         out = []
-        for snap in self.snaps_saida([s.snapshot() for s in self.canvas.view.shapes()], self.vars):
+        for snap in self._snaps_do_trabalho():
             for path, tf, layer, _ in pc.folhas(snap):
                 c = camadas.get(layer) or camadas.get(cm.base_id(layer))
                 if c is None or not c.saida:
@@ -6503,6 +6828,8 @@ class MainWindow(QMainWindow):
             self, "Iniciar trabalho — o laser vai LIGAR",
             f"Área: {x1 - x0:.1f} × {y1 - y0:.1f} mm · laser ligado em {info['comprimento_corte'] / 1000:.2f} m · "
             f"tempo estimado ≈ {pc.fmt_tempo(info['tempo_s'])}.\n\n"
+            + (f"SÓ A SELEÇÃO: {len(self._sel())} objeto(s); o resto da mesa não será feito.\n\n"
+               if self.chk_so_selecao.isChecked() else "")
             + (f"⚠ ROTATIVO LIGADO: o Y vai ser multiplicado por {self.rotativo.fator:.2f}. Se a peça é PLANA, "
                "cancele e desligue o rotativo!\n\n" if self.rotativo.ativo else "") +
             "Confira: óculos de proteção, material preso, foco ajustado, ar ligado, Enquadrar feito.\n"
@@ -6563,7 +6890,8 @@ class MainWindow(QMainWindow):
         self._mapa_cabecote = self._mapa_saida_para_desenho(desenho, dx, dy)
         ok = self._comando_maquina(lambda c: c.iniciar_trabalho(texto, self._reref_s()), "Trabalho enviado à máquina.")
         if ok:
-            self._aba_do_trabalho = (self.pagina_atual, self.nomes_paginas[self.pagina_atual], c._job)
+            self._aba_do_trabalho = (None if self.chk_so_selecao.isChecked() else  # parte da aba: ainda não está feita
+                                     (self.pagina_atual, self.nomes_paginas[self.pagina_atual], c._job))
             self._gravar_trabalho(c._job, 0)
             if ler_pref(self.settings, "tela_corte_auto"):
                 self.act_tela_corte.setChecked(True)

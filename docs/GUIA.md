@@ -159,6 +159,12 @@ Clique numa cor da paleta inferior para colocar a seleção naquela camada. No p
 Saída (vai para o laser), Exibir (só tela), ▲/▼ (ordem de saída) e os parâmetros da camada
 selecionada. Velocidade em mm/min. **Valores padrão não são validados para máquina/material.**
 
+**Perfuração (picote)**, modo Linha: com *corte* e *salto* maiores que zero, a linha sai em traços (corta X mm, pula
+Y mm). Nessa camada não entram pontes, sobrecorte nem entrada/saída.
+
+**Só o que está selecionado** (painel Máquina): Enquadrar, Contorno das peças e Iniciar usam só os objetos
+selecionados. Começa sempre desligado; com nada selecionado, o trabalho é recusado.
+
 ## Texto (`T`)
 Clique na área de desenho para criar; duplo clique num texto para editar. Altura = altura do X
 maiúsculo em mm. `Ctrl+Shift+C` converte em curvas. Projetos guardam o contorno: abrem iguais
@@ -167,6 +173,12 @@ mesmo sem a fonte instalada (com aviso).
 ## Importar imagens (`Ctrl+I`)
 PNG e JPG entram no tamanho físico do DPI gravado no arquivo; sem DPI, 96 dpi com aviso.
 A orientação de fotos de celular (EXIF) é aplicada. O arquivo original fica guardado dentro do projeto.
+
+**Recortar imagem** (menu Editar): selecione a imagem e uma forma fechada em cima dela. O que fica fora da forma some.
+
+## Importar HPGL/PLT (`Ctrl+I`)
+Arquivos de plotter de recorte (40 unidades = 1 mm). Textos (LB) são ignorados com aviso; traços compactados (PE) são
+recusados: exporte em HPGL comum.
 
 ## Importar SVG (`Ctrl+I`)
 Suporta path, rect, circle, ellipse, line, polyline, polygon e grupos, com unidades (mm, cm, in,

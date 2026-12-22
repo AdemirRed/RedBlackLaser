@@ -26,6 +26,7 @@ class AreaGraficaTest(unittest.TestCase):
         self.win.resize(1400, 900)
         self.win.show()
         app.processEvents()
+        app.processEvents()  # os painéis só assentam a largura na segunda volta
         self.view = self.win.canvas.view
 
     def tearDown(self):

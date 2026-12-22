@@ -4,6 +4,8 @@ Altura = altura do "X" maiúsculo da fonte, em mm, exata (a referência document
 Origem local: linha de base da primeira linha, no ponto de alinhamento horizontal
 (esquerda/centro/direita). Linhas seguintes descem `espacamento` × entrelinha da fonte.
 """
+import os
+import shutil
 from dataclasses import dataclass
 
 from PySide6.QtCore import QPointF, Qt
@@ -31,6 +33,47 @@ class TextoParams:
 
 def texto_efetivo(p: "TextoParams") -> str:
     return p.texto.upper() if p.maiusculas else p.texto
+
+
+PASTA_FONTES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fontes")  # vêm com o programa
+EXT_FONTE = (".ttf", ".otf", ".ttc")
+
+
+def pasta_fontes_usuario() -> str:
+    """Fontes que o usuário acrescentou (botão "Adicionar fontes…"); fixa, para o MCP achar as mesmas."""
+    return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "RedBlack Laser", "fontes")
+
+
+def carregar_fontes(pastas=None) -> list:
+    """Registra no Qt as fontes do programa e do usuário (sem instalar no Windows). Devolve as famílias."""
+    familias = []
+    for pasta in pastas or (PASTA_FONTES, pasta_fontes_usuario()):
+        if os.path.isdir(pasta):
+            for nome in sorted(os.listdir(pasta)):
+                if nome.lower().endswith(EXT_FONTE):
+                    i = QFontDatabase.addApplicationFont(os.path.join(pasta, nome))
+                    if i >= 0:
+                        familias += QFontDatabase.applicationFontFamilies(i)
+    return familias
+
+
+def adicionar_fontes(arquivos, destino=None) -> tuple:
+    """Copia .ttf/.otf para a pasta do usuário e já registra. Devolve (famílias novas, arquivos recusados)."""
+    destino = destino or pasta_fontes_usuario()
+    os.makedirs(destino, exist_ok=True)
+    familias, ruins = [], []
+    for a in arquivos:
+        alvo = os.path.join(destino, os.path.basename(a))
+        if os.path.normcase(os.path.abspath(a)) != os.path.normcase(os.path.abspath(alvo)):
+            shutil.copy2(a, alvo)
+        i = QFontDatabase.addApplicationFont(alvo) if alvo.lower().endswith(EXT_FONTE) else -1
+        if i < 0:
+            ruins.append(os.path.basename(a))
+            if os.path.exists(alvo) and alvo != a:
+                os.remove(alvo)  # arquivo que não é fonte não fica na pasta
+        else:
+            familias += QFontDatabase.applicationFontFamilies(i)
+    return familias, ruins
 
 
 def font_available(family: str) -> bool:

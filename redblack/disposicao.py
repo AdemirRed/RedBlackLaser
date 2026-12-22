@@ -42,8 +42,9 @@ def _cortar(livres, r):
 def dispor(tamanhos, largura, altura, espaco=2.0, margem=0.0, girar=True, ocupados=()):
     """Posições para peças de `tamanhos` [(w, h)] dentro da mesa largura × altura (mm).
 
-    espaco: vão mínimo entre peças; margem: vão até a borda da mesa; girar: permite 90°;
-    ocupados: retângulos (x, y, w, h) já usados (outras peças), que também recebem o vão.
+    espaco: vão mínimo entre peças; margem: vão até a borda da mesa; girar: permite 90° (bool, ou
+    lista/tupla por peça para liberar o giro só em algumas); ocupados: retângulos (x, y, w, h) já usados
+    (outras peças), que também recebem o vão.
     Devolve, na ordem de entrada, (x, y, girada) do canto superior esquerdo da peça (já girada), ou None se
     não coube.
     """
@@ -59,8 +60,9 @@ def dispor(tamanhos, largura, altura, espaco=2.0, margem=0.0, girar=True, ocupad
     res = [None] * len(tamanhos)
     for i in ordem:
         w0, h0 = tamanhos[i][0] + espaco, tamanhos[i][1] + espaco
+        gi = girar[i] if isinstance(girar, (list, tuple)) else girar
         melhor = None  # (lado curto que sobra, lado longo que sobra, y, x, w, h, girada)
-        for w, h, gir in ((w0, h0, False), (h0, w0, True)) if girar else ((w0, h0, False),):
+        for w, h, gir in ((w0, h0, False), (h0, w0, True)) if gi else ((w0, h0, False),):
             for f in livres:
                 if _cabe(f, w, h):
                     sobra = (min(f[2] - w, f[3] - h), max(f[2] - w, f[3] - h), f[1], f[0])

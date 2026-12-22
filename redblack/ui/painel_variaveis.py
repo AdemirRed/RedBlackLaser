@@ -7,7 +7,9 @@ from PySide6.QtWidgets import (
 
 AJUDA = ("Num texto marcado como <b>variável</b>, use: <b>{n}</b> número de série · <b>{n:3}</b> com 3 dígitos "
          "(001) · <b>{data}</b> · <b>{hora}</b> · <b>{linha}</b> · <b>{Coluna}</b> valor da coluna da planilha "
-         "(ex.: {Nome}). Marcador desconhecido aparece como {?…} na peça.")
+         "(ex.: {Nome}). Marcador desconhecido aparece como {?…} na peça.<br>"
+        "Sem planilha: <b>+ Campo</b> cria um campo (ex.: Nome) e o valor se edita direto na tabela; "
+        "o desenho muda na hora.")
 
 
 class PainelVariaveis(QWidget):
@@ -15,6 +17,8 @@ class PainelVariaveis(QWidget):
     contadorAlterado = Signal(int, int)  # contador, incremento
     avancarPedido = Signal()
     limparPedido = Signal()
+    celulaEditada = Signal(int, int, str)  # linha, coluna, texto
+    campoPedido = Signal()
 
     def __init__(self):
         super().__init__()
@@ -28,7 +32,11 @@ class PainelVariaveis(QWidget):
         self.btn_csv = QPushButton("Carregar planilha CSV…")
         self.btn_csv.setToolTip("Primeira linha = nomes das colunas; separador ; , ou tabulação (Excel: CSV)")
         topo.addWidget(self.btn_csv)
-        self.btn_limpar = QPushButton("Remover planilha")
+        self.btn_campo = QPushButton("+ Campo")
+        self.btn_campo.setToolTip("Novo campo {Nome}: o valor se edita na tabela e o texto na mesa acompanha")
+        self.btn_campo.clicked.connect(self.campoPedido)
+        topo.addWidget(self.btn_campo)
+        self.btn_limpar = QPushButton("Remover campos")
         self.btn_limpar.clicked.connect(self.limparPedido)
         topo.addWidget(self.btn_limpar)
         v.addLayout(topo)
@@ -42,7 +50,9 @@ class PainelVariaveis(QWidget):
         v.addWidget(self.lbl_aviso)
 
         self.tabela = QTableWidget(0, 0)
-        self.tabela.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.tabela.setEditTriggers(QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed
+                                    | QAbstractItemView.AnyKeyPressed)
+        self.tabela.itemChanged.connect(self._celula_mudou)
         self.tabela.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.tabela.setSelectionMode(QAbstractItemView.SingleSelection)
         self.tabela.setAccessibleName("Linhas da planilha")
@@ -132,6 +142,10 @@ class PainelVariaveis(QWidget):
         rows = self.tabela.selectionModel().selectedRows()
         if rows and rows[0].row() != self._atual:
             self.linhaEscolhida.emit(rows[0].row())
+
+    def _celula_mudou(self, item):
+        if not self._sync:
+            self.celulaEditada.emit(item.row(), item.column(), item.text())
 
     def _contador_editado(self):
         if not self._sync:

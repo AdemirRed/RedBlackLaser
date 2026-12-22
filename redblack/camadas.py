@@ -26,7 +26,8 @@ LIMITES = {"velocidade_mm_min": (1.0, 60000.0), "potencia_max": (0.0, 100.0), "p
            "guias_qtd": (0, 50), "guias_mm": (0.0, 20.0), "sobrecorte_mm": (0.0, 20.0),
            "limiar_pct": (0.0, 100.0), "brilho_pct": (-100.0, 100.0), "contraste_pct": (-100.0, 100.0),
            "gama": (0.1, 5.0), "meio_tom_cpi": (5.0, 300.0), "meio_tom_angulo": (-180.0, 180.0),
-           "entrada_mm": (0.0, 20.0), "saida_corte_mm": (0.0, 20.0)}
+           "entrada_mm": (0.0, 20.0), "saida_corte_mm": (0.0, 20.0),
+           "perf_corte_mm": (0.0, 100.0), "perf_salto_mm": (0.0, 100.0)}
 MODOS_IMAGEM = ("limiar", "pontilhado", "jarvis", "stucki", "atkinson", "cinza", "meio_tom")
 
 
@@ -60,10 +61,14 @@ class Camada:
     # para a marca do início não ficar na peça.
     entrada_mm: float = 0.0
     saida_corte_mm: float = 0.0
+    # Linha: perfuração (picote) — corta perf_corte_mm e pula perf_salto_mm, repetindo. Vale com os dois > 0.
+    perf_corte_mm: float = 0.0
+    perf_salto_mm: float = 0.0
     # Subcamadas: passes extras sobre os mesmos objetos, depois da camada, cada um com os ajustes que mudam:
     # tupla de tuplas ((campo, valor), …) com campos de SUB_CAMPOS (ver expandir()).
     subcamadas: tuple = ()
     preencher_juntas: bool = False  # Preenchimento: uma varredura para todos os objetos da camada (menos idas)
+    flood_fill: bool = True  # Preenchimento: região por região, sem passar pelo vazio (Flood Fill do LightBurn)
     # Imagem (ver raster.py): como os tons viram laser; negativo inverte claro/escuro.
     modo_imagem: str = "pontilhado"
     limiar_pct: float = 50.0
@@ -149,7 +154,8 @@ def validar(c: Camada) -> list:
             if v.modo not in MODOS_VETOR:
                 erros.append(f"subcamada {k}: modo deve ser linha ou preenchimento")
             erros += [f"subcamada {k}: {e}" for e in validar(v)]
-    for b in ("saida", "visivel", "air", "bidirecional", "hachura_cruzada", "preencher_juntas", "negativo"):
+    for b in ("saida", "visivel", "air", "bidirecional", "hachura_cruzada", "preencher_juntas", "flood_fill",
+              "negativo"):
         if not isinstance(getattr(c, b), bool):
             erros.append(f"{b} deve ser verdadeiro/falso")
     return erros

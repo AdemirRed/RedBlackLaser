@@ -1,5 +1,12 @@
 # Progresso
 
+## 0.70.0 (2026-12-22): desempenho e paridade com o LightBurn
+- Seleção, distâncias, desfazer e percurso mais rápidos, com o mesmo G-code (percursos comparados antes/depois).
+- Novos: perfuração (picote), só o que está selecionado, recortar imagem pela forma, importar HPGL/PLT.
+- Correções: o clique não desloca a peça se a área de desenho mudar de largura; queda ocasional ao fechar.
+- 727 testes passando. Não testado na máquina real: picote e "só o que está selecionado".
+- O que falta: `docs/COMPARATIVO_LIGHTBURN.md`.
+
 ## Entrega atual — Etapa 13: comunicação serial e leitura de estado (2026-11-08)
 
 Estado: **implementada e validada no simulador; validação na máquina real PENDENTE** (a SCULPFUN não
@@ -882,3 +889,33 @@ laser desligado.
   sobrepunha). Sobreposto = 0. Empate (borda reta): a linha fica no meio. "Começar de: Posição atual (centro do
   trabalho)": o meio do desenho fica onde o cabeçote está (peça redonda); vale para Iniciar, Enquadrar, Contorno
   das peças e testes (`MainWindow._ponto_daqui`); com rotativo continua pelo canto.
+- Versão 0.61.0 — Flood Fill (como o do LightBurn, que o dono usa para gravar): camada de preenchimento grava
+  região por região (`percurso._regioes`: trechos de linhas vizinhas que se sobrepõem, um por linha; divisão/junção
+  vira região nova) e vai à região mais perto pelo canto mais perto (`_flood`; pode varrer de baixo para cima).
+  Mesma área gravada; o cabeçote não passa por cima do vazio. Campo `flood_fill` da camada, padrão LIGADO (projetos
+  antigos também). Com isso gravação + corte saem num .rbl só: gravação em M4 (dinâmica, igual ao perfil "GRBL" do
+  LB) e corte em M3 com a compensação do X. Família Oliveira: 43,4 → 23,8 min, deslocamento vazio 131 → 13 m.
+- Versão 0.62.0 — Câmera de outro PC: a webcam só alcança o PC da sala. Lá, na janela Câmera, marcar
+  "Compartilhar esta webcam com o outro PC" (serve só http://<ip>:8765/camera.jpg, enquanto a janela estiver aberta);
+  no outro PC escolher "Câmera de outro PC (pela rede)" e o IP (padrão 192.168.0.114). Calibração e "usar como fundo"
+  iguais. MDF 6 mm: 600 mm/min, 85 %, 5 passadas aprovado na máquina pelo dono (nota da predefinição).
+- Versão 0.63.0 — Botão "Mostrar grade" (F11, barra de cima e Ferramentas; desligada também não encaixa na grade).
+  Câmera: fundo ao vivo (~3 quadros/s, continua com a janela fechada; desligado = "Usar como fundo" atualiza a foto),
+  zoom na imagem com a roda do mouse (até 12x, o ponto sob o mouse fica parado), botão direito arrasta a imagem,
+  os 4 cantos podem ser arrastados depois de clicados (salva na hora e o fundo endireita junto) e a imagem mostra
+  TRÁS / DIREITA / FRENTE / ESQUERDA e o 0,0 da máquina.
+- Versão 0.63.1 — Preenchimento com furo igual ao LightBurn: contorno inteiro dentro de outro é furo, não importa o
+  sentido do desenho (`percurso.furos_por_dentro`; antes, com winding e contornos no mesmo sentido, o meio enchia —
+  aconteceu com uma moldura feita com Deslocar + Subtrair). Objetos diferentes da mesma camada que se sobrepõem usam
+  par-ímpar (como no LB: a sobra não grava). Contornos que só se cruzam no mesmo objeto continuam somando.
+  Câmera de rede: endereço padrão pelo nome do PC (WIN-5O6OED1OA8S), porque o IP do PC da sala muda.
+- Versão 0.64.0 — Câmera alinhada pela gravação (como o LightBurn): botão "Criar marcas de teste no projeto" põe
+  4 cruzes a 20 mm das bordas + 1 no centro numa camada de linha fraca (1500 mm/min, 40 %); grava, não mexe na chapa
+  e calibra por "marcas gravadas" clicando no centro das cruzes. Corrige o deslocamento de calibrar pelos cantos
+  físicos da mesa (o 0,0 do laser não fica exatamente no canto). A cruz do centro confere a lente.
+- Versão 0.64.1 — Câmera de celular: o endereço da câmera de rede aceita o endereço completo de uma foto JPEG
+  (app IP Webcam no Android: "ip:8080/shot.jpg"); só nome/IP continua sendo o RedBlack do outro PC.
+- Versão 0.65.0 — Fontes: 29 famílias do Google Fonts vêm com o programa (redblack/fontes, licenças OFL/Apache
+  em fontes/licencas), escolhidas pelo catálogo de fontes do dono (cursivas, serifadas, gordas, góticas, stencil).
+  Carregadas ao abrir (`texto.carregar_fontes`, também no MCP), sem instalar no Windows. Botão "+" ao lado da lista
+  de fontes adiciona .ttf/.otf do usuário (%APPDATA%\RedBlack Laser\fontes).

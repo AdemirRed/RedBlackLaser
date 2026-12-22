@@ -80,7 +80,24 @@ def ponto_na_linha(snaps, x, y, raio):
 LADOS = ("esq", "dir", "cima", "baixo")
 
 
-def distancias_lados(caixa, snaps, largura, altura) -> dict:
+_PEDACO = 32  # segmentos por pedaço de contorno (cada um com a sua caixa, para descartar de uma vez)
+
+
+def pedacos(snap) -> list:
+    """[(caixa, pontos)]: contornos do objeto achatados, em pedaços curtos. É a parte cara de distancias_lados e
+    não muda enquanto o objeto fica parado (a área de desenho guarda)."""
+    out = []
+    for path, tf, _layer, _extra in folhas(snap):
+        for poly in path.toSubpathPolygons(tf * QTransform.fromScale(_FINO, _FINO)):
+            pts = [(q.x() / _FINO, q.y() / _FINO) for q in poly]
+            for i in range(0, len(pts) - 1, _PEDACO):
+                p = pts[i:i + _PEDACO + 1]
+                xs, ys = [q[0] for q in p], [q[1] for q in p]
+                out.append(((min(xs), min(ys), max(xs), max(ys)), p))
+    return out
+
+
+def distancias_lados(caixa, snaps, largura, altura, prontos=None) -> dict:
     """Folga de cada lado da caixa (esq, topo, dir, base em mm, Y para baixo) até o ponto mais perto de outro
     objeto na faixa que a caixa ocupa (ou até a borda da mesa).
 
@@ -88,6 +105,7 @@ def distancias_lados(caixa, snaps, largura, altura) -> dict:
     as peças ficam a pelo menos 2 mm em todo lugar, mesmo tortas (antes media só na altura do meio e sobrepunha).
     {"esq"|"dir"|"cima"|"baixo": (distância, (x, y) no lado, (x, y) onde a linha toca)} — só lados com algo.
     Também serve para "furo a 3 mm da borda": a linha do furo vai até o contorno da peça em volta dele.
+    prontos: listas de pedacos() já calculadas, no lugar de snaps.
     """
     l, t, r, b = caixa
     cx, cy = (l + r) / 2, (t + b) / 2
@@ -126,42 +144,45 @@ def distancias_lados(caixa, snaps, largura, altura) -> dict:
                 pts.append((a0 + (lim - a1) * (c0 - a0) / (c1 - a1), lim))
         return pts
 
-    for snap in snaps:
-        for path, tf, _layer, _extra in folhas(snap):
-            bb = tf.map(path).boundingRect()
-            horiz = bb.top() < b - e and bb.bottom() > t + e
-            vert = bb.left() < r - e and bb.right() > l + e
+    def perde(lado, d):
+        """Nem o ponto mais perto do pedaço (folga d) chega à distância que já temos?"""
+        return lado in melhor and d > melhor[lado][0] + 1e-9
+
+    for lista in (map(pedacos, snaps) if prontos is None else prontos):
+        for (x0, y0, x1, y1), pts in lista:
+            horiz = y0 < b - e and y1 > t + e and not ((x1 < r - e or perde("dir", x0 - r))
+                                                       and (x0 > l + e or perde("esq", l - x1)))
+            vert = x0 < r - e and x1 > l + e and not ((y1 < b - e or perde("baixo", y0 - b))
+                                                      and (y0 > t + e or perde("cima", t - y1)))
             if not (horiz or vert):
                 continue
-            for poly in path.toSubpathPolygons(tf * QTransform.fromScale(_FINO, _FINO)):
-                pts = [(q.x() / _FINO, q.y() / _FINO) for q in poly]
-                for a, c in zip(pts, pts[1:]):
-                    if horiz:
-                        seg = recorte(a, c, t + e, b - e)  # (x, y)
-                        if seg:
-                            (x0, y0), (x1, y1) = min(seg), max(seg)
-                            for lado, lim in (("dir", r), ("esq", l)):  # atravessa o lado: já sobreposto = 0
-                                if x0 < lim < x1:
-                                    yy = y0 + (lim - x0) * (y1 - y0) / (x1 - x0)
-                                    guardar(lado, 0.0, (lim, yy), (lim, yy))
-                            if (a[1] - cy) * (c[1] - cy) <= 0 and a[1] != c[1]:  # passa na altura do meio
-                                seg.append((a[0] + (cy - a[1]) * (c[0] - a[0]) / (c[1] - a[1]), cy))
-                            for x, y in seg:
-                                guardar("dir", x - r, (r, y), (x, y))
-                                guardar("esq", l - x, (l, y), (x, y))
-                    if vert:
-                        seg = recorte((a[1], a[0]), (c[1], c[0]), l + e, r - e)  # (y, x)
-                        if seg:
-                            (y0, x0), (y1, x1) = min(seg), max(seg)
-                            for lado, lim in (("baixo", b), ("cima", t)):
-                                if y0 < lim < y1:
-                                    xx = x0 + (lim - y0) * (x1 - x0) / (y1 - y0)
-                                    guardar(lado, 0.0, (xx, lim), (xx, lim))
-                            if (a[0] - cx) * (c[0] - cx) <= 0 and a[0] != c[0]:
-                                seg.append((a[1] + (cx - a[0]) * (c[1] - a[1]) / (c[0] - a[0]), cx))  # (y, x)
-                            for y, x in seg:
-                                guardar("baixo", y - b, (x, b), (x, y))
-                                guardar("cima", t - y, (x, t), (x, y))
+            for a, c in zip(pts, pts[1:]):
+                if horiz:
+                    seg = recorte(a, c, t + e, b - e)  # (x, y)
+                    if seg:
+                        (x0, y0), (x1, y1) = min(seg), max(seg)
+                        for lado, lim in (("dir", r), ("esq", l)):  # atravessa o lado: já sobreposto = 0
+                            if x0 < lim < x1:
+                                yy = y0 + (lim - x0) * (y1 - y0) / (x1 - x0)
+                                guardar(lado, 0.0, (lim, yy), (lim, yy))
+                        if (a[1] - cy) * (c[1] - cy) <= 0 and a[1] != c[1]:  # passa na altura do meio
+                            seg.append((a[0] + (cy - a[1]) * (c[0] - a[0]) / (c[1] - a[1]), cy))
+                        for x, y in seg:
+                            guardar("dir", x - r, (r, y), (x, y))
+                            guardar("esq", l - x, (l, y), (x, y))
+                if vert:
+                    seg = recorte((a[1], a[0]), (c[1], c[0]), l + e, r - e)  # (y, x)
+                    if seg:
+                        (y0, x0), (y1, x1) = min(seg), max(seg)
+                        for lado, lim in (("baixo", b), ("cima", t)):
+                            if y0 < lim < y1:
+                                xx = x0 + (lim - y0) * (x1 - x0) / (y1 - y0)
+                                guardar(lado, 0.0, (xx, lim), (xx, lim))
+                        if (a[0] - cx) * (c[0] - cx) <= 0 and a[0] != c[0]:
+                            seg.append((a[1] + (cx - a[0]) * (c[1] - a[1]) / (c[0] - a[0]), cx))  # (y, x)
+                        for y, x in seg:
+                            guardar("baixo", y - b, (x, b), (x, y))
+                            guardar("cima", t - y, (x, t), (x, y))
     return melhor
 
 

@@ -124,18 +124,39 @@ def _girar(pts, graus):
     return [(x * c - y * s, x * s + y * c) for x, y in pts]
 
 
-def hachura(polys, intervalo, winding=True, angulo=0.0, bidirecional=True):
+def hachura(polys, intervalo, winding=True, angulo=0.0, bidirecional=True, flood=False):
     """Linhas de preenchimento no ângulo dado (0 = horizontal, 90 = vertical; positivo = horário na tela).
 
     O ângulo é feito girando os contornos, varrendo na horizontal e desfazendo o giro nas linhas.
+    flood: Flood Fill do LightBurn (ver _flood): grava região por região, sem andar por cima do vazio.
     """
     if abs(angulo % 360) > 1e-12:
-        linhas = _hachura_h([_girar(p, -angulo) for p in polys], intervalo, winding, bidirecional)
+        linhas = _hachura_h([_girar(p, -angulo) for p in polys], intervalo, winding, bidirecional, flood)
         return [tuple(_girar(list(ln), angulo)) for ln in linhas]
-    return _hachura_h(polys, intervalo, winding, bidirecional)
+    return _hachura_h(polys, intervalo, winding, bidirecional, flood)
 
 
 MAX_ILHAS = 1500  # acima disso (ex.: imagem vetorizada com milhares de manchas) varre o objeto inteiro de uma vez
+
+
+MAX_ORIENTAR = 400  # contornos por forma; acima fica a regra do arquivo (shortcut: custo O(n²); grade se pesar)
+
+
+def furos_por_dentro(polys):
+    """Como no LightBurn: contorno inteiro dentro de outro é furo (e o que está dentro do furo volta a ser cheio),
+    não importa o sentido em que foi desenhado. Contornos que só se cruzam continuam somando (letra cursiva).
+    Devolve os contornos virados para a regra winding."""
+    if len(polys) < 2 or len(polys) > MAX_ORIENTAR:
+        return polys
+    cx = [(min(x for x, _ in q), min(y for _, y in q), max(x for x, _ in q), max(y for _, y in q)) for q in polys]
+    out = []
+    for i, q in enumerate(polys):
+        a = cx[i]
+        prof = sum(1 for j, r in enumerate(polys) if j != i and cx[j][0] <= a[0] and cx[j][1] <= a[1]
+                   and cx[j][2] >= a[2] and cx[j][3] >= a[3] and _dentro(q[0], r))
+        area = sum(q[k - 1][0] * q[k][1] - q[k][0] * q[k - 1][1] for k in range(len(q)))
+        out.append(q if (area >= 0) == (prof % 2 == 0) else q[::-1])
+    return out
 
 
 def ilhas(polys):
@@ -176,13 +197,100 @@ def ilhas(polys):
     return out
 
 
-def _hachura_h(polys, intervalo, winding=True, bidirecional=True):
+def _hachura_h(polys, intervalo, winding=True, bidirecional=True, flood=False):
     """Linhas horizontais de preenchimento, alternando o sentido (bidirecional).
 
     Linhas em y = topo + (k + 0,5)·intervalo; contornos abertos contam como fechados.
     Regra de preenchimento: winding (não-zero) ou par-ímpar. Forma menor que o intervalo recebe
     uma linha no meio (para não sumir).
     """
+    faixas = _faixas_h(polys, intervalo, winding)
+    if flood:
+        return _flood(faixas, intervalo, bidirecional)
+    linhas = []
+    for emitidas, (y, spans) in enumerate(faixas):
+        if emitidas % 2 == 0 or not bidirecional:
+            linhas += [((a, y), (b, y)) for a, b in spans]
+        else:
+            linhas += [((b, y), (a, y)) for a, b in reversed(spans)]
+    return linhas
+
+
+MAX_REGIOES_ORDEM = 2500  # acima disso as regiões saem de cima para baixo (escolher a mais perto fica lento)
+
+
+def _regioes(faixas, intervalo):
+    """Flood Fill: liga os trechos de linhas vizinhas que se sobrepõem em regiões com UM trecho por linha. Quando
+    uma linha se divide (pernas de um U, volta de um furo) ou duas se juntam, cada pedaço vira região própria."""
+    abertas, fechadas, y_ant = [], [], None  # abertas: [((a, b) da última linha, região)]
+    for y, spans in faixas:
+        if y_ant is not None and y - y_ant > intervalo * 1.5:  # linha vazia no meio: nada continua
+            fechadas += [r for _, r in abertas]
+            abertas = []
+        toca, j = [], 0  # trechos em ordem e sem sobreposição na linha: uma passada só
+        for a, b in spans:
+            while j < len(abertas) and abertas[j][0][1] <= a:
+                j += 1
+            i, t = j, []
+            while i < len(abertas) and abertas[i][0][0] < b:
+                t.append(i)
+                i += 1
+            toca.append(t)
+        quantos = [0] * len(abertas)
+        for t in toca:
+            for i in t:
+                quantos[i] += 1
+        novas, seguiu = [], set()
+        for (a, b), t in zip(spans, toca):
+            if len(t) == 1 and quantos[t[0]] == 1:  # continua sozinho a região de cima
+                reg = abertas[t[0]][1]
+                seguiu.add(t[0])
+            else:
+                reg = []  # região nova: entra em `fechadas` quando parar de continuar
+            reg.append((y, a, b))
+            novas.append(((a, b), reg))
+        fechadas += [r for i, (_, r) in enumerate(abertas) if i not in seguiu]
+        abertas, y_ant = novas, y
+    fechadas += [r for _, r in abertas]
+    return fechadas
+
+
+def _flood(faixas, intervalo, bidirecional):
+    """Ordem do Flood Fill: termina uma região antes de ir à próxima; a próxima é a mais perto, começando pelo canto
+    mais perto (pode varrer de baixo para cima). Sempre no mesmo ângulo, ida e volta como a camada pede."""
+    regs = _regioes(faixas, intervalo)
+    if not regs:
+        return []
+    pos = (min(r[0][1] for r in regs), min(r[0][0] for r in regs))  # começa no canto de cima à esquerda
+    simples = len(regs) > MAX_REGIOES_ORDEM  # shortcut: muitas regiões = de cima para baixo; grade se ficar lento
+    if simples:
+        regs.sort(key=lambda r: (r[0][0], r[0][1]))
+        regs.reverse()  # pop() do fim = a de cima
+    pontas = ((True, 1), (False, 2)) if bidirecional else ((True, 1),)  # só num sentido: sempre da esquerda
+    linhas = []
+    while regs:
+        if simples:
+            k, de_cima, esq = len(regs) - 1, True, True
+        else:
+            melhor = None
+            for i, r in enumerate(regs):
+                for de_cima in (True, False):
+                    ln = r[0] if de_cima else r[-1]
+                    for esq, ix in pontas:
+                        d = (ln[ix] - pos[0]) ** 2 + (ln[0] - pos[1]) ** 2
+                        if melhor is None or d < melhor[0]:
+                            melhor = (d, i, de_cima, esq)
+            _, k, de_cima, esq = melhor
+        reg = regs.pop(k)
+        for j, (y, a, b) in enumerate(reg if de_cima else reversed(reg)):
+            ida = esq if (not bidirecional or j % 2 == 0) else not esq
+            linhas.append(((a, y), (b, y)) if ida else ((b, y), (a, y)))
+        pos = linhas[-1][1]
+    return linhas
+
+
+def _faixas_h(polys, intervalo, winding=True):
+    """[(y, [(a, b), …])]: trechos de cada linha horizontal de preenchimento, de cima para baixo (sem linhas vazias)."""
     ys = [y for poly in polys for _, y in poly]
     if not ys:
         return []
@@ -214,7 +322,7 @@ def _hachura_h(polys, intervalo, winding=True, bidirecional=True):
             for k in ks:
                 y = y_of(k)
                 cruz[k].append((x0 + (y - y0) * (x1 - x0) / (y1 - y0), d))
-    linhas, emitidas = [], 0
+    faixas = []
     for k in range(n):
         spans, count, start = [], 0, None
         for x, d in sorted(cruz[k]):
@@ -225,15 +333,9 @@ def _hachura_h(polys, intervalo, winding=True, bidirecional=True):
                 start = x
             elif was and not now and x - start > EPS:
                 spans.append((start, x))
-        if not spans:
-            continue
-        y = y_of(k)
-        if emitidas % 2 == 0 or not bidirecional:
-            linhas += [((a, y), (b, y)) for a, b in spans]
-        else:
-            linhas += [((b, y), (a, y)) for a, b in reversed(spans)]
-        emitidas += 1
-    return linhas
+        if spans:
+            faixas.append((y_of(k), spans))
+    return faixas
 
 
 # ---------- percurso ----------
@@ -310,10 +412,10 @@ class Percurso:
 
 
 def _dentro(pt, poly) -> bool:
-    """Ponto dentro de um polígono fechado (regra par-ímpar)."""
+    """Ponto dentro de um polígono (regra par-ímpar); contorno aberto conta como fechado."""
     x, y = pt
     dentro = False
-    for (x0, y0), (x1, y1) in zip(poly, poly[1:]):
+    for (x0, y0), (x1, y1) in zip(poly, poly[1:] + poly[:1]):
         if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
             dentro = not dentro
     return dentro
@@ -407,6 +509,30 @@ def com_guias(pts, qtd, largura):
     return out
 
 
+def com_perfuracao(pts, corte, salto):
+    """Picote: a linha (aberta ou fechada) em traços de `corte` mm separados por `salto` mm sem laser."""
+    if corte <= 0 or salto <= 0:
+        return [pts]
+    if _comprimento(pts) / (corte + salto) > MAX_LINHAS:
+        raise LimiteExcedido("Perfuração miúda demais para este desenho. Aumente o corte ou o salto.")
+    out, atual, falta, ligado = [], [pts[0]], corte, True
+    for a, b in zip(pts, pts[1:]):
+        seg, feito = _dist(a, b), 0.0
+        while seg - feito > falta + EPS:
+            feito += falta
+            p = (a[0] + (b[0] - a[0]) * feito / seg, a[1] + (b[1] - a[1]) * feito / seg)
+            if ligado:
+                out.append(atual + [p])
+            ligado = not ligado
+            atual, falta = [p], corte if ligado else salto
+        falta -= seg - feito
+        if ligado:
+            atual.append(b)
+    if ligado and len(atual) >= 2:
+        out.append(atual)
+    return out
+
+
 def sem_sobrepostas(linhas):
     """Tira trechos repetidos (mesmas pontas, em qualquer sentido, tolerância 0,001 mm) entre todas as linhas
     da camada; cada linha é quebrada onde um trecho saiu. Sobreposição parcial (pontas diferentes) fica."""
@@ -448,6 +574,12 @@ class _Grade:
         for gx in range(a, e + 1):
             for gy in range(b, f + 1):
                 self.celulas.setdefault((gx, gy), []).append(i)
+
+    def remover_caixa(self, i, c):
+        (a, b), (e, f) = self.chave(c[0], c[1]), self.chave(c[2], c[3])
+        for gx in range(a, e + 1):
+            for gy in range(b, f + 1):
+                self.celulas[gx, gy].remove(i)
 
     def no_ponto(self, x, y):
         return self.celulas.get(self.chave(x, y), ())
@@ -523,14 +655,16 @@ def _vizinho(linhas, indices, pos):
         dy = max(c[1] - p[1], 0.0, p[1] - c[3])
         return math.hypot(dx, dy)
 
-    nmax = max(max(k[0] for k in grade.celulas), max(k[1] for k in grade.celulas)) + 2
+    gx_max, gy_max = max(k[0] for k in grade.celulas), max(k[1] for k in grade.celulas)
+    nmax = max(gx_max, gy_max) + 2
     while restam:
         cx, cy = grade.chave(*pos)
-        melhor, anel = None, 0
+        # pos fora da grade (ex.: origem da mesa longe da peça): pula os anéis que só passam por células vazias
+        melhor, anel, vistos = None, max(0, -cx, cx - gx_max, -cy, cy - gy_max), set()
         while True:
-            vistos = set()
-            for gx in range(cx - anel, cx + anel + 1):
-                for gy in (cy - anel, cy + anel) if abs(gx - cx) != anel else range(cy - anel, cy + anel + 1):
+            for gx in range(max(0, cx - anel), min(gx_max, cx + anel) + 1):
+                for gy in ((cy - anel, cy + anel) if abs(gx - cx) != anel
+                           else range(max(0, cy - anel), min(gy_max, cy + anel) + 1)):
                     for i in grade.celulas.get((gx, gy), ()):
                         if i in restam and i not in vistos:
                             vistos.add(i)
@@ -547,6 +681,7 @@ def _vizinho(linhas, indices, pos):
                 break
         _, i, feita = melhor
         restam.discard(i)
+        grade.remover_caixa(i, caixas[i])  # quem já saiu não é mais comparado
         out.append(feita)
         pos = feita[-1]
     return out
@@ -614,7 +749,9 @@ def gerar(snapshots, camadas, rapido=DEFAULT_RAPIDO_MM_MIN, inicio=None, interna
                 ordem = ordenar_contornos(out, pos, internas_primeiro, vizinho)
                 if remover_sobrepostas:
                     ordem = sem_sobrepostas(ordem)
-                if c.guias_qtd > 0 and c.guias_mm > 0:  # guias primeiro: seguram a peça (sobrecorte não se aplica)
+                if c.perf_corte_mm > 0 and c.perf_salto_mm > 0:  # o picote já segura a peça: sem guias nem sobrecorte
+                    ordem = [t for ln in ordem for t in com_perfuracao(ln, c.perf_corte_mm, c.perf_salto_mm)]
+                elif c.guias_qtd > 0 and c.guias_mm > 0:  # guias primeiro: seguram a peça (sobrecorte não se aplica)
                     ordem = [t for ln in ordem for t in com_guias(ln, c.guias_qtd, c.guias_mm)]
                 else:
                     if c.sobrecorte_mm > 0:
@@ -646,15 +783,23 @@ def gerar(snapshots, camadas, rapido=DEFAULT_RAPIDO_MM_MIN, inicio=None, interna
                 except raster.RasterGrandeDemais as e:
                     raise LimiteExcedido(f"Camada {c.id}: {e}") from e
             angs = [ang] + ([ang + 90] if c.hachura_cruzada else [])
-            if c.preencher_juntas and objs:  # uma varredura para todos (regra winding só se todos forem winding)
-                todos = [q for polys, _, _ in objs for q in polys]
-                wind = all(path.fillRule() == Qt.WindingFill for _, path, _ in objs)
-                return [_LinhaRaster(r) for r in ras] + [(ln, None) for a in angs for ln in hachura(
-                    todos, c.intervalo_mm, wind, a, c.bidirecional)]
-            return [_LinhaRaster(r) for r in ras] + [(ln, None) for a in angs for polys, path, _ in objs
-                          for ilha in ilhas(polys)
-                          for ln in hachura(ilha, c.intervalo_mm, path.fillRule() == Qt.WindingFill, a,
-                                            c.bidirecional)]
+            dono = {id(q): (k, path.fillRule() == Qt.WindingFill) for k, (polys, path, _) in enumerate(objs)
+                    for q in polys}
+
+            def regra(grupo):
+                """Regra do LightBurn: objetos diferentes da camada que se sobrepõem -> par-ímpar (a sobra entre
+                eles não grava); dentro de um objeto, contorno dentro de outro é furo, qualquer sentido."""
+                donos = {dono[id(q)] for q in grupo}
+                if len({k for k, _ in donos}) > 1:
+                    return grupo, False
+                return (furos_por_dentro(grupo), True) if next(iter(donos))[1] else (grupo, False)
+
+            todos = [q for polys, _, _ in objs for q in polys]
+            grupos = [todos] if c.preencher_juntas else ilhas(todos)  # cada forma com a sua grade (fina não some)
+            feitos = [regra(g_) for g_ in grupos if g_]
+            return [_LinhaRaster(r) for r in ras] + [(ln, None) for a in angs for pol, wind in feitos
+                                                     for ln in hachura(pol, c.intervalo_mm, wind, a, c.bidirecional,
+                                                                       c.flood_fill)]
 
         fixas = linhas_da_passada(0) if c.modo == "linha" or not c.angulo_inc_graus else None
         sobra = c.sobrevarredura_mm if c.modo != "linha" else 0.0

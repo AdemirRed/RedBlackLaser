@@ -23,6 +23,7 @@ from PySide6.QtGui import QGuiApplication, QPainterPath, QTransform  # noqa: E40
 from . import __version__  # noqa: E402
 from . import camadas as cm  # noqa: E402
 from . import dxf  # noqa: E402
+from . import hpgl  # noqa: E402
 from . import formas as fm  # noqa: E402
 from . import gcode as gc  # noqa: E402
 from . import geometria as g  # noqa: E402
@@ -219,12 +220,13 @@ def importar_arquivo(arquivo, caminho, pagina=None, camada="C01", x=None, y=None
             novos = [(r, QTransform(), os.path.basename(caminho), "C00", cm.cor("C00"), res.imagem)]
         else:
             res = (pdfimp.load(caminho) if ext in (".pdf", ".ai") else svg.load(caminho) if ext == ".svg"
-                   else dxf.load(caminho, g.BED_H) if ext == ".dxf" else None)
+                   else dxf.load(caminho, g.BED_H) if ext == ".dxf"
+                   else hpgl.load(caminho, g.BED_H) if ext in (".plt", ".hpgl") else None)
             if res is None:
-                raise ErroFerramenta("Formatos aceitos: SVG, DXF, PDF, AI, PNG, JPG.")
+                raise ErroFerramenta("Formatos aceitos: SVG, DXF, PDF, AI, PLT/HPGL, PNG, JPG.")
             novos = [(p, QTransform(), n, camada, cm.cor(camada), None) for n, p in res.objetos]
             avisos = list(res.avisos) + [f"{k}: {v} ignorado(s)" for k, v in res.ignorados.items()]
-    except (svg.SvgInvalido, dxf.DxfInvalido, pdfimp.PdfInvalido, imgimp.ImagemInvalida, OSError) as e:
+    except (svg.SvgInvalido, dxf.DxfInvalido, hpgl.HpglInvalido, pdfimp.PdfInvalido, imgimp.ImagemInvalida, OSError) as e:
         raise ErroFerramenta(f"Não foi possível importar: {e}") from e
     if not novos:
         raise ErroFerramenta("Nada importável no arquivo. " + "; ".join(avisos))
@@ -332,6 +334,23 @@ def gerar_gcode(arquivo, destino, pagina=None, sobrescrever=False):
             "aviso": "Nada foi enviado à máquina. Valores de máquina e material não validados: confira antes."}
 
 
+def parametros_mdf():
+    from . import materiais as mt
+    return {"parametros": mt.PARAMETROS_MDF, "notas": list(mt.NOTAS_MDF)}
+
+
+def aplicar_mdf(arquivo, camada, tipo):
+    from dataclasses import replace
+    from . import materiais as mt
+    if tipo not in mt.PARAMETROS_MDF:
+        raise ErroFerramenta(f"tipo inválido: {tipo}. Use: {sorted(mt.PARAMETROS_MDF)}")
+    configurar_camada(arquivo, camada, mt.PARAMETROS_MDF[tipo])
+    d = _abrir(arquivo)  # parâmetro aprovado não leva subcamada escondida junto
+    d["layers"] = [replace(c, subcamadas=()) if c.id == camada else c for c in d["layers"]]
+    _salvar(arquivo, d)
+    return {"tipo": tipo, "camada": _camada(next(c for c in d["layers"] if c.id == camada))}
+
+
 def _exe_redblack():
     cand = [os.environ.get("REDBLACK_EXE", "")]
     for base in (os.environ.get("LOCALAPPDATA", ""), os.environ.get("ProgramFiles", "")):
@@ -405,6 +424,14 @@ FERRAMENTAS = {
                      "pagina": PAG, "sobrescrever": {"type": "boolean", "default": False}}, ["arquivo", "destino"]),
     "abrir_no_redblack": (abrir_no_redblack, "Abre o projeto na janela do RedBlack Laser.", {"arquivo": ARQ},
                           ["arquivo"]),
+    "parametros_mdf": (parametros_mdf, "Parâmetros de MDF aprovados na máquina da RedBlack (gravação em "
+                       "preenchimento, gravação em traço, corte 3 mm) e regras de uso. Consulte antes de configurar "
+                       "camadas para MDF.", {}, []),
+    "aplicar_mdf": (aplicar_mdf, "Aplica numa camada um parâmetro de MDF aprovado (e remove subcamadas). tipo: "
+                    "gravacao_preenchimento, gravacao_traco ou corte_3mm.",
+                    {"arquivo": ARQ, "camada": CAM,
+                     "tipo": {"type": "string", "enum": ["gravacao_preenchimento", "gravacao_traco", "corte_3mm"]}},
+                    ["arquivo", "camada", "tipo"]),
 }
 
 
@@ -427,7 +454,8 @@ def tratar(msg):
                    "serverInfo": {"name": "redblack-laser", "version": __version__},
                    "instructions": "RedBlack Laser: crie e edite projetos de corte/gravação a laser (.rbl) e gere "
                                    "G-code. Medidas em mm; origem no canto superior esquerdo da mesa, Y para baixo. "
-                                   "Furos em camada cortada antes do contorno (ex.: C02 antes de C01)."})
+                                   "Furos em camada cortada antes do contorno (ex.: C02 antes de C01). "
+                                   "Para MDF, use parametros_mdf / aplicar_mdf (valores aprovados na máquina)."})
     if metodo == "ping":
         return ok({})
     if metodo == "tools/list":
@@ -452,6 +480,8 @@ def tratar(msg):
 
 def main():
     app = QGuiApplication.instance() or QGuiApplication(sys.argv[:1])  # noqa: F841  (fontes e caminhos do Qt)
+    from . import texto
+    texto.carregar_fontes()  # as mesmas fontes extras do programa
     entrada = open(sys.stdin.fileno(), "r", encoding="utf-8", closefd=False)
     saida = open(sys.stdout.fileno(), "w", encoding="utf-8", closefd=False, newline="\n")
     for linha in entrada:

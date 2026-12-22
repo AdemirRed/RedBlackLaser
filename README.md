@@ -4,10 +4,10 @@
 
 **Software próprio para desenhar, preparar e cortar/gravar a laser, do vetor ao G-code e à máquina GRBL.**
 
-![versão](https://img.shields.io/badge/versão-0.60.1-e0313b)
+![versão](https://img.shields.io/badge/versão-0.70.0-e0313b)
 ![python](https://img.shields.io/badge/Python-3.10%2B-3776ab)
 ![qt](https://img.shields.io/badge/PySide6-Qt%206-41cd52)
-![testes](https://img.shields.io/badge/testes-671%20passando-1fa34a)
+![testes](https://img.shields.io/badge/testes-727%20passando-1fa34a)
 ![plataforma](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
 ![grbl](https://img.shields.io/badge/máquina-GRBL-101010)
 
@@ -22,7 +22,7 @@
 | | |
 |---|---|
 | ✏️ **Desenho vetorial completo** | Formas com medida exata, nós, booleanas (solda, união, subtrair), offset, matrizes, aparar, texto e texto no caminho, códigos QR e EAN-13 |
-| 📥 **Importa de tudo** | SVG, DXF, PDF/AI (vetores 1:1), PNG/JPG, com traçado de imagem (vetorizar) |
+| 📥 **Importa de tudo** | SVG, DXF, HPGL/PLT, PDF/AI (vetores 1:1), PNG/JPG, com traçado de imagem (vetorizar) |
 | 🎨 **30 camadas (C00–C29)** | Linha, preenchimento ou imagem, cada uma com velocidade, potência, passadas, kerf, pontes, sobrecorte e entrada/saída |
 | 👁️ **Prévia do percurso** | Animação do caminho do laser, tempo estimado e ordem de corte (furos antes do contorno) |
 | ⚙️ **G-code para GRBL** | Exportação validada (área, laser desligado no fim), compensação de velocidade no eixo X, kerf |

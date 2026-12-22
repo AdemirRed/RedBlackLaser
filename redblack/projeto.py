@@ -29,7 +29,7 @@ FORMAT = "redblack-laser"
 # gravação de imagem (modo, limiar, negativo) (ângulo, bidirecional, hachura cruzada,
 # sobrevarredura).
 # Versões anteriores continuam legíveis.
-VERSION = 18  # 18: páginas; 17: texto com maiúsculas/soldado/distorcer; camada com meio-tom (cpi, ângulo) entrada/saída do corte e subcamadas
+VERSION = 19  # 19: perfuração por camada; 18: páginas; 17: texto com maiúsculas/soldado/distorcer; camada com meio-tom (cpi, ângulo) entrada/saída do corte e subcamadas
 MAX_DEPTH = 32  # grupos dentro de grupos; protege contra arquivos maliciosos
 EXT = ".rbl"
 MAX_BYTES = 200 * 1024 * 1024  # proteção contra arquivos absurdos
@@ -217,9 +217,10 @@ def ancoras_from_dict(d, n_objetos) -> tuple:
 
 # Campos de camada que projetos antigos não têm (recebem o padrão ao abrir).
 CAMPOS_NOVOS_CAMADA = {"kerf_mm", "angulo_graus", "angulo_inc_graus", "bidirecional", "hachura_cruzada",
-                       "sobrevarredura_mm", "guias_qtd", "guias_mm", "sobrecorte_mm", "preencher_juntas", "modo_imagem",
+                       "sobrevarredura_mm", "guias_qtd", "guias_mm", "sobrecorte_mm", "preencher_juntas", "flood_fill", "modo_imagem",
                        "limiar_pct", "negativo", "brilho_pct", "contraste_pct", "gama",
                        "meio_tom_cpi", "meio_tom_angulo", "entrada_mm", "saida_corte_mm",
+                       "perf_corte_mm", "perf_salto_mm",
                        "subcamadas"}
 
 

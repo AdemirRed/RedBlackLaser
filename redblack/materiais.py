@@ -73,10 +73,32 @@ REFERENCIA_S30_PRO_MAX_20W = (
 # Predefinições da RedBlack (aparecem no topo, valem em qualquer PC; um material seu com o mesmo nome,
 # espessura e operação substitui a predefinição).
 PREDEFINIDOS_REDBLACK = (
-    Material("MDF", 3, "corte", 650, 85, 2, True, nota="Predefinição RedBlack: 650 mm/min, 85 %, 2 passadas.",
+    Material("MDF", 3, "corte", 630, 85, 2, True, nota="Predefinição RedBlack: 630 mm/min, 85 %, 2 passadas.",
              origem="meu"),
-    Material("MDF", 6, "corte", 600, 85, 5, True, nota="Predefinição RedBlack: 600 mm/min, 85 %, 5 passadas.",
+    Material("MDF", 6, "corte", 600, 85, 5, True,
+             nota="Testado e aprovado na máquina (11/12/2026): 600 mm/min, 85 %, 5 passadas.",
              origem="meu"),
+)
+
+
+# Parâmetros de MDF aprovados na máquina da RedBlack (testes da caneta Flor de Cerejeira, 21/12/2026).
+# Campos prontos para cm.alterar / configurar_camada. Ordem na lista de camadas: preenchimento -> traço -> furos -> contorno.
+PARAMETROS_MDF = {
+    "gravacao_preenchimento": {"modo": "preenchimento", "velocidade_mm_min": 4000, "potencia_min": 20.0,
+                               "potencia_max": 30, "passadas": 1, "intervalo_mm": 0.06, "angulo_graus": 45.0,
+                               "angulo_inc_graus": 45.0, "bidirecional": True, "flood_fill": True, "air": False},
+    "gravacao_traco": {"modo": "linha", "velocidade_mm_min": 1500, "potencia_min": 0.0, "potencia_max": 40,
+                       "passadas": 1, "air": False},
+    "corte_3mm": {"modo": "linha", "velocidade_mm_min": 600, "potencia_min": 0.0, "potencia_max": 85,
+                  "passadas": 2, "air": False},
+}
+NOTAS_MDF = (
+    "Aprovado na máquina em 21/12/2026 (MDF 3 mm).",
+    "Preenchimento só sobre forma FECHADA: desenho feito de traços abertos (PDF de linhas) deixa faixas sem gravar; "
+    "preencha a silhueta fechada e grave os detalhes (veios, miolo) por cima em gravacao_traco.",
+    "Ordem das camadas na lista: gravacao_preenchimento, gravacao_traco, furos (corte), contorno (corte).",
+    "potencia_min 20 % evita bordas fracas; testar 15 % se as bordas queimarem.",
+    "Sem subcamadas: a C03 de fábrica traz uma subcamada escondida que grava duas vezes.",
 )
 
 

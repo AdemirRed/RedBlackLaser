@@ -7,7 +7,7 @@ import importlib
 import sys
 import traceback
 
-PLUGINS = ("plano_corte", "colorir_metal", "cilindros", "orcamento")
+PLUGINS = ("plano_corte", "colorir_metal", "cilindros", "orcamento", "caixas", "biblioteca")
 
 
 def carregar(janela, menu) -> list:

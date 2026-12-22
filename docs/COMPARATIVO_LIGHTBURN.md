@@ -1,4 +1,4 @@
-# Comparativo: LightBurn × RedBlack Laser (2026-11-08)
+# Comparativo: LightBurn × RedBlack Laser (2026-11-08, atualizado na 0.70.0 em 2026-12-22)
 
 Base: menus, diálogos e os 7 084 textos da interface do LightBurn (pt-BR) levantados com REA em
 `Documentos\RedBlack_referencia_LightBurn\`, conferidos contra o código atual do RedBlack (427 testes).
@@ -13,10 +13,11 @@ Legenda: ✅ tem · 🟡 parcial · ⬜ falta. "Máquina" = precisa da SCULPFUN 
 | Organizar (alinhar, matrizes, guias inteligentes, disposição automática) | ✅ completa |
 | Texto | ✅ completa |
 | Camadas e parâmetros de corte/gravação | ✅ completa (inclui subcamadas) |
-| Imagens (gravação, ajuste, vetorizar) | ✅, menos máscara/recorte |
-| Arquivos | 🟡 falta HPGL/Gerber |
-| Controle da máquina (enviar, enquadrar, mover) | ⬜ bloqueado: máquina ainda não chegou |
-| Câmera, galvo, LiDAR, Wi-Fi | ⬜ fora do escopo da S30 |
+| Imagens (gravação, ajuste, vetorizar, recorte pela forma) | ✅ |
+| Arquivos | 🟡 falta Gerber |
+| Controle da máquina (enviar, enquadrar, mover, pausar, só o selecionado) | ✅ |
+| Câmera (webcam) | 🟡 posicionar sobre a foto da mesa |
+| Galvo, LiDAR, Ruida/DSP | ⬜ fora do escopo da S30 |
 
 ## O que já temos igual ao LightBurn
 - **Arquivo**: novo, abrir, salvar, recentes, modelos, importar SVG/DXF/**PDF/AI**/PNG/JPG (centralizar e
@@ -54,24 +55,13 @@ Legenda: ✅ tem · 🟡 parcial · ⬜ falta. "Máquina" = precisa da SCULPFUN 
 ### Dá para fazer agora (não depende da máquina)
 | Função do LightBurn | Situação | Esforço |
 |---|---|---|
-| Importar HPGL / Gerber | ⬜ | médio cada |
+| Importar Gerber; preenchimento em contornos paralelos (offset fill) | ⬜ | médio cada |
 | Estrela dupla, círculo tangente a 3 círculos | ⬜ | pequeno cada |
 | Nós: estender linha, alinhar nós | ⬜ | pequeno |
 | Distorção de 4 / 16 pontos | ⬜ | médio |
 | Assistente de booleanas | ⬜ | pequeno (as operações já existem) |
-| Máscara e recorte de imagem | ⬜ | médio |
 | Unidades em polegadas, tema claro, DPI do SVG | ⬜ | pequeno/médio |
-| Biblioteca de artes, pacotes, nova janela | ⬜ | médio |
-
-### Depende da máquina (Etapas 14–16 do ROADMAP)
-Mover o laser e ir à origem, enquadrar, posição do usuário e "começar de", **iniciar/pausar/parar o trabalho
-e enviar para a máquina**, fila, comando de air assist, teste de foco, calibração do rotativo na máquina,
-console de comandos.
+| Biblioteca de artes própria (salvar desenhos para reusar), nova janela | ⬜ | médio |
 
 ### Fora do escopo (a S30 não tem)
-Câmera, galvo, LiDAR, Wi-Fi/Ruida/controladores DSP, impressão e corte com câmera.
-
-## Observação importante
-Hoje o RedBlack **gera** o arquivo G-code, mas **não envia** à máquina (por segurança, até a SCULPFUN chegar e
-os valores dela serem conferidos). Para gravar, o arquivo precisa ser enviado por outro programa ou pelo
-cartão SD da máquina.
+Galvo, LiDAR, controladores Ruida/DSP.

@@ -116,6 +116,18 @@ class McpTest(unittest.TestCase):
         self.assertFalse(linhas[2]["result"]["isError"])
         self.assertIn("Ção", linhas[2]["result"]["content"][0]["text"])
 
+    def test_parametros_mdf(self):
+        erro, r = chamar("parametros_mdf")
+        self.assertFalse(erro)
+        self.assertEqual(r["parametros"]["gravacao_preenchimento"]["intervalo_mm"], 0.06)
+        chamar("criar_projeto", arquivo=self.arq)
+        erro, r = chamar("aplicar_mdf", arquivo=self.arq, camada="C03", tipo="gravacao_preenchimento")
+        self.assertFalse(erro, r)
+        c = next(c for c in ms._abrir(self.arq)["layers"] if c.id == "C03")
+        self.assertEqual((c.modo, c.velocidade_mm_min, c.potencia_min, c.potencia_max, c.intervalo_mm, c.subcamadas),
+                         ("preenchimento", 4000, 20.0, 30, 0.06, ()))
+        self.assertTrue(chamar("aplicar_mdf", arquivo=self.arq, camada="C03", tipo="xyz")[0])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -134,7 +134,7 @@ class MateriaisTest(Base):
     def test_mdf_3mm_predefinido_e_editar_material(self):
         mats = self.win.materiais()
         pre = next(m for m in mats if m.nome == "MDF" and m.espessura_mm == 3 and m.operacao == "corte")
-        self.assertEqual((pre.velocidade_mm_min, pre.potencia_max, pre.passadas), (650, 85, 2))  # predefinição
+        self.assertEqual((pre.velocidade_mm_min, pre.potencia_max, pre.passadas), (630, 85, 2))  # predefinição
         seis = next(m for m in mats if m.nome == "MDF" and m.espessura_mm == 6 and m.operacao == "corte")
         self.assertEqual((seis.velocidade_mm_min, seis.potencia_max, seis.passadas), (600, 85, 5))
         self.win._montar_materiais(mats.index(pre))

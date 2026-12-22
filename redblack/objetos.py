@@ -47,10 +47,15 @@ def _fechado(path) -> bool:
 SELECAO_COR = QColor("#ff2bd6")  # realce das peças selecionadas (bem visível nos três fundos)
 
 
-def _caneta_selecao():
-    pen = QPen(SELECAO_COR, ESPESSURA + 1.0, Qt.DashLine)
+def _pintar_selecao(painter, path):
+    complexo = path.elementCount() > COMPLEXO  # tracejar milhares de pontos custa ~10x a linha contínua
+    pen = QPen(SELECAO_COR, ESPESSURA + 1.0, Qt.SolidLine if complexo else Qt.DashLine)
     pen.setCosmetic(True)
-    return pen
+    if complexo:
+        painter.setRenderHint(QPainter.Antialiasing, False)
+    painter.setPen(pen)
+    painter.setBrush(Qt.NoBrush)
+    painter.drawPath(path)
 
 
 def _escala_item(item) -> float:
@@ -96,10 +101,8 @@ class Shape(QGraphicsPathItem):
         if self.layer in PREENCHIDAS:
             painter.fillPath(self.path(), _tinta(self.color))
         super().paint(painter, option, widget)
-        if self.isSelected():  # cada peça selecionada fica tracejada em destaque
-            painter.setPen(_caneta_selecao())
-            painter.setBrush(Qt.NoBrush)
-            painter.drawPath(self.path())
+        if self.isSelected():  # cada peça selecionada fica em destaque
+            _pintar_selecao(painter, self.path())
 
     _versao = 0
     _clique = None  # (chave, caminho) da área de clique em cache
@@ -231,9 +234,7 @@ class GroupShape(Shape):
     def paint(self, painter, option, widget=None):
         _paint_children(painter, self.extra.children)
         if self.isSelected():
-            painter.setPen(_caneta_selecao())
-            painter.setBrush(Qt.NoBrush)
-            painter.drawPath(self.path())
+            _pintar_selecao(painter, self.path())
 
 
 def _paint_children(painter, children):
