@@ -1,5 +1,14 @@
 # Progresso
 
+## 0.71.1 (2026-12-22): câmera clara, nítida e alinhada
+- A webcam abre no formato mais nítido até Full HD; o brilho se ajusta pela área da mesa (com controle manual) e a média
+  dos quadros parados tira o chuvisco (`Melhorar`).
+- Calibração pelas marcas: só aceita as 4 cruzes que formam a mesa com a cruz do centro na mesma chapa; o que está em
+  volta é ignorado. Aceita a câmera girada; "Girar 90°" troca o canto 1 e o programa lembra.
+- Ao ligar, compara com a foto guardada na calibração (`acompanhar`) e corrige os pontos se a câmera saiu um pouco do
+  lugar; se não der para confirmar, avisa. Calibração de versão anterior não tem foto: calibrar de novo uma vez.
+- Testado com imagens simuladas; falta conferir na câmera da máquina.
+
 ## 0.71.0 (2026-12-22): animação em cada função e barras que se ajustam à tela
 - Parar o mouse em qualquer botão, item de menu ou campo da janela principal mostra uma animação curta e uma frase do
   que ele faz, inclusive nos itens cinza. Cenas em `ui/animacoes.py`; um teste reprova comando novo sem animação.
