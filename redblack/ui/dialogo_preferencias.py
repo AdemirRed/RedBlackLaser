@@ -94,7 +94,7 @@ class PreferenciasDialog(QDialog):
         aba("Visual", [
             ("tema_mesa", "Fundo da área de desenho", temas),
             ("espessura_linha", "Espessura das linhas dos desenhos na tela", num(1, 6, 1, " px")),
-            ("dicas_animadas", "Dicas animadas nas ferramentas (passe o mouse num botão da barra lateral)",
+            ("dicas_animadas", "Animações ao passar o mouse nos botões, menus e campos",
              QCheckBox()),
             ("tela_corte_auto", "Abrir a tela de corte ao iniciar um trabalho (F9 alterna com a edição)",
              QCheckBox())])

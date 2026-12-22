@@ -238,6 +238,34 @@ class MainWindow(QMainWindow):
             self.settings.setValue("windowState", self._default_state)
             self.settings.setValue("layout_versao", LAYOUT_VERSAO)
         self._garantir_quebra_texto()
+        self._ligar_dicas()
+
+    def _ligar_dicas(self):
+        """Animação ao passar o mouse em todos os botões, itens e campos. Quem não tem nome próprio (só símbolo) ou
+        muda de texto diz aqui qual é a sua."""
+        f, t, tc = self.fields, self.texto_campos, self.tela_corte
+        pv, sim = self.vars_panel, self.preview_panel
+        for w, nome in ((f["x"], "X"), (f["y"], "Y"), (f["w"], "Largura"), (f["h"], "Altura"), (f["wp"], "Escala L"),
+                        (f["hp"], "Escala A"), (f["rot"], "Girar"), (self.sides, "Lados do polígono ou pontas da estrela"),
+                        (self.raio, "Raio de canto"), (self.raio_bolear, "Raio do bolear"), (t["fonte"], "Fonte do texto"),
+                        (t["altura_mm"], "Altura do texto"), (t["alinhamento"], "Alinhamento do texto"),
+                        (t["espacamento"], "Entrelinha"), (self.obj_tree, "Lista de objetos"),
+                        (self.mat_list, "Lista de materiais"), (self.btn_mat_editar, "Editar material"),
+                        (self.sub_lista, "Subcamadas"), (self.sub_botoes["edit"], "Editar subcamada"),
+                        (self.sub_botoes["del"], "Remover subcamada"), (self.notas_edit, "Notas do projeto"),
+                        (pv.tabela, "Linhas da planilha"), (pv.contador, "Número atual {n}"),
+                        (pv.incremento, "Incremento"), (pv.quantidade, "Peças no lote"),
+                        (pv.btn_avancar, "Avançar (próxima peça)"), (self.port_combo, "Porta"),
+                        (self.baud_combo, "Velocidade da porta"), (self.jog_passo, "Passo do movimento"),
+                        (self.jog_vel, "Velocidade do movimento"), (self.pot_laser, "Potência do laser ligado"),
+                        (self.pot_enquadrar, "Potência do laser ao enquadrar"), (self.inicio_trabalho, "Começar de"),
+                        (sim.btn_play, "Simular"),
+                        (sim.slider, "Posição da simulação"), (sim.rapido, "Velocidade do deslocamento"),
+                        (tc.btn_pausar, "Pausar"), (tc.btn_parar, "Parar"), (tc.btn_voltar, "Voltar para a edição")):
+            w.setProperty("dica", nome)
+        self.dicas.ligar(self)
+        for a in self.menuBar().actions():
+            self.dicas.menu(a.menu())
 
     # ---------- helpers ----------
     def _act(self, text, icon_name=None, stage=None, shortcut=None, slot=None):
@@ -289,6 +317,7 @@ class MainWindow(QMainWindow):
             b.setCheckable(True)
             b.setFixedSize(12, 12)
             b.setAccessibleName(f"Ponto de referência: {n}")
+            b.setProperty("dica", "Ponto de referência")
             b.setToolTip(f"Ponto de referência: {n}")
             b.setStyleSheet("QToolButton{background:#3a3f48;border-radius:6px;padding:0}"
                             "QToolButton:checked{background:#e0313b}")
@@ -428,6 +457,7 @@ class MainWindow(QMainWindow):
                               ("−", "Excluir página", self.excluir_pagina)):
             b = QToolButton()
             b.setText(txt)
+            b.setProperty("dica", dica.removesuffix(" (vazia)"))
             b.setToolTip(dica)
             b.setAccessibleName(dica)
             b.clicked.connect(fn)
@@ -508,6 +538,7 @@ class MainWindow(QMainWindow):
         if any(self.pagina_feita(k) for k in range(len(self.paginas))):
             m.addSeparator()
             m.addAction("Desmarcar todas (vai cortar de novo)", self.desmarcar_todas)
+        self.dicas.menu(m)
         m.exec(self.abas.mapToGlobal(pos))
 
     def _marcar_aba_do_trabalho(self, c):
@@ -2004,6 +2035,7 @@ class MainWindow(QMainWindow):
                 a = m.addAction(txt)
                 a.setEnabled(lid is not None or "so_esta" not in chave)
                 a.triggered.connect(lambda _=False, k=chave: self.acao_camadas(k, lid))
+        self.dicas.menu(m)
         m.exec(self.layer_table.viewport().mapToGlobal(pos))
         m.deleteLater()
 
@@ -4322,6 +4354,7 @@ class MainWindow(QMainWindow):
                 self.act_round, None,
                 self.act_group, self.act_autogrupo, self.act_ungroup, None] + self.acts_ordem
         alinhar_dist_esp = org[:6] + org[7:9] + org[10:12]  # 6 alinhar, 2 distribuir, 2 espelhar
+        self.acts_girar = [a for a in org if a is not None and a.text().startswith("Girar 90")]
         mais = [self._act("Alinhar centros (H e V)", slot=self.alinhar_centros),
                 self._act("Distribuir espaçado na horizontal", slot=lambda: self.distribuir_espacado(True)),
                 self._act("Distribuir espaçado na vertical", slot=lambda: self.distribuir_espacado(False)),
@@ -4434,13 +4467,8 @@ class MainWindow(QMainWindow):
             a.setToolTip(dica)
             tools.addAction(a)
             self.acoes_contorno[chave] = a
-        from .dica_animada import instalar as instalar_dicas
-        acoes_demo = dict(self.tools)
-        acoes_demo["pan"] = self.tools["pan"]
-        acoes_demo.update(self.acoes_contorno)
-        acoes_demo.update(solda_macho=self.act_macho, solda_femea=self.act_femea)
-        instalar_dicas(self.barra_ferramentas, acoes_demo, lambda: ler_pref(self.settings, "dicas_animadas"))
-        instalar_dicas(self.barra_principal, {"pan": self.tools["pan"]}, lambda: ler_pref(self.settings, "dicas_animadas"))
+        from .dica_animada import Dicas
+        self.dicas = Dicas(self, lambda: ler_pref(self.settings, "dicas_animadas"))
         self._agrupar_barras()
         self.menu_ferramentas.addAction(self.act_camera)
         self.menu_ferramentas.addAction(self.act_celular)
@@ -4480,6 +4508,7 @@ class MainWindow(QMainWindow):
         m = QMenu(self)
         for a in self._menu_contexto:
             m.addSeparator() if a is None else m.addAction(a)
+        self.dicas.menu(m)
         m.exec(view.viewport().mapToGlobal(pos))
 
     def _botoes_organizar(self, alinhar_dist_esp, act_centros):
@@ -4490,7 +4519,8 @@ class MainWindow(QMainWindow):
                  "dist_h", "dist_v", "flip_h", "flip_v")
         for a, nome in zip(alinhar_dist_esp, nomes):
             a.setIcon(icon(nome))
-        for a, nome in ((A["zoom_sel"], "zoom_sel"), (self.act_group, "group"), (self.act_ungroup, "ungroup"),
+        for a, nome in ((A["zoom_sel"], "zoom_sel"), (self.acts_girar[0], "rot_cw"), (self.acts_girar[1], "rot_ccw"),
+                        (self.act_group, "group"), (self.act_ungroup, "ungroup"),
                         (self.act_espelho_linha, "mirror_line"), (act_centros, "align_centers"),
                         (self.act_grade, "grid_array"), (self.act_circular, "circ_array"),
                         (self.act_copiar_caminho, "copy_path")):
@@ -4513,7 +4543,8 @@ class MainWindow(QMainWindow):
         self.act_celular = self._act("Controle pelo celular…", "camera", slot=lambda: self.abrir_controle_celular())
         self.act_celular.setToolTip("Acompanhar o corte, pausar, continuar, parar, mover e ver a câmera pelo celular")
         main.addSeparator()
-        for a in [self.act_group, self.act_ungroup, None, *alinhar_dist_esp[8:], self.act_espelho_linha, None,
+        for a in [self.act_group, self.act_ungroup, None, *alinhar_dist_esp[8:], *self.acts_girar,
+                  self.act_espelho_linha, None,
                   act_centros, *alinhar_dist_esp[:8]]:
             main.addSeparator() if a is None else main.addAction(a)
         ferr = self.barra_ferramentas
@@ -4797,6 +4828,7 @@ class MainWindow(QMainWindow):
             fg = "#000" if QColor(c).lightness() > 120 else "#fff"
             b.setStyleSheet(f"QToolButton{{background:{c};color:{fg};min-width:26px;border-radius:2px}}")
             b.setAccessibleName(f"Atribuir camada {lid}")
+            b.setProperty("dica", "Camada da paleta")
             b.setToolTip(f"Atribuir a seleção à camada {lid}")
             b.clicked.connect(lambda _=False, x=lid: self.assign_layer(x))
             pal.addWidget(b)
@@ -4860,6 +4892,7 @@ class MainWindow(QMainWindow):
                 b = QToolButton()
                 b.setText("+")
                 b.setAccessibleName("Adicionar fontes")
+                b.setProperty("dica", "Adicionar fontes")
                 b.setToolTip("Adicionar fontes (.ttf / .otf) ao RedBlack, sem instalar no Windows")
                 b.clicked.connect(self.adicionar_fontes)
                 tb.addWidget(b)
@@ -4931,17 +4964,22 @@ class MainWindow(QMainWindow):
         ("Principal", "Zoom", ("Aproximar", "Afastar", "Ajustar à mesa")),  # "à seleção" fica fora: desabilita sem seleção
         ("Principal", "Configurações", ("Configurações…", "Configurações da máquina…")),
         ("Principal", "Agrupar", ("Agrupar", "Desagrupar / separar")),
-        ("Principal", "Espelhar", ("Espelhar na horizontal", "Espelhar na vertical", "Espelhar ao longo da linha")),
+        ("Principal", "Espelhar", ("Espelhar na horizontal", "Espelhar na vertical", "Girar 90° horário",
+                                   "Girar 90° anti-horário", "Espelhar ao longo da linha")),
         ("Principal", "Alinhar", ("Alinhar centros (H e V)", "Alinhar à esquerda", "Alinhar centros na horizontal",
                                   "Alinhar à direita", "Alinhar ao topo", "Alinhar centros na vertical",
                                   "Alinhar à base")),
         ("Principal", "Distribuir", ("Distribuir na horizontal", "Distribuir na vertical")),
     )
 
+    # quem se abre primeiro quando sobra espaço na barra (o resto abre depois, na ordem da barra)
+    ABRIR_PRIMEIRO = ("Espelhar", "Alinhar", "Distribuir", "Agrupar", "Formas", "Deslocar e booleanas")
+
     def _agrupar_barras(self):
         """Junta ferramentas parecidas num só botão: clique usa a última escolhida; clique e segure (ou o botão
-        direito) abre as outras. Menos botões = as barras cabem em telas menores."""
+        direito) abre as outras. Em telas grandes, _abrir_grupos mostra todos os botões lado a lado."""
         self.grupos_barra = []
+        self._grupos_vista = []  # (barra, título, ação do botão agrupado, ações)
         barras = {tb.windowTitle(): tb for tb in self.toolbars}
         for nome_barra, titulo, textos in self.GRUPOS_BARRA:
             tb = barras.get(nome_barra)
@@ -4978,13 +5016,53 @@ class MainWindow(QMainWindow):
                     a.toggled.connect(lambda on, a=a, f=escolher, bt=bt: on and bt.defaultAction() is not a and f(a))
             bt.setContextMenuPolicy(Qt.CustomContextMenu)
             bt.customContextMenuRequested.connect(lambda _p, bt=bt: bt.showMenu())
-            tb.insertWidget(acoes[0], bt)
+            agrupado = tb.insertWidget(acoes[0], bt)
             for a in acoes:
                 tb.removeAction(a)
-            filtro = getattr(tb, "_filtro_dicas", None)
-            if filtro is not None:
-                bt.installEventFilter(filtro)
             self.grupos_barra.append((titulo, acoes))
+            self._grupos_vista.append((tb, titulo, agrupado, acoes))
+        self._ajustar_icones()
+        self._timer_grupos = QTimer(self, singleShot=True, interval=0, timeout=self._abrir_grupos)
+        for tb in self.toolbars:
+            tb.visibilityChanged.connect(lambda _=False: self._timer_grupos.start())
+            tb.topLevelChanged.connect(lambda _=False: self._timer_grupos.start())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if getattr(self, "_timer_grupos", None) is not None:
+            self._timer_grupos.start()
+
+    def _abrir_grupos(self):
+        """Responsivo: com espaço sobrando na barra, o grupo vira botões separados; sem espaço, volta a um só."""
+        ordem = {t: i for i, t in enumerate(self.ABRIR_PRIMEIRO)}
+        for tb in {id(g[0]): g[0] for g in self._grupos_vista}.values():
+            deitada = tb.orientation() == Qt.Horizontal
+
+            def medida(s, deitada=deitada):
+                return s.width() if deitada else s.height()
+            grupos = [g for g in self._grupos_vista if g[0] is tb]
+            por_acao = {a: tb.widgetForAction(a) for a in tb.actions()}
+            lado = medida(tb.widgetForAction(grupos[0][2]).sizeHint()) if deitada else self._alt_botao_lateral
+            abertos = [g for g in grupos if g[3][0] in por_acao]
+            passo = lado + tb.layout().spacing()
+            fechada = medida(tb.sizeHint()) - sum((len(g[3]) - 1) * passo for g in abertos)
+            livre = medida(tb.size()) - fechada - passo  # um botão de folga: não aparece o "»"
+            if tb.isFloating() or not tb.isVisible():
+                livre = 0
+            abrir = set()
+            for g in sorted(grupos, key=lambda g: ordem.get(g[1], len(ordem))):
+                extra = (len(g[3]) - 1) * passo
+                if extra <= livre:
+                    livre -= extra
+                    abrir.add(g[1])
+            for _tb, titulo, agrupado, acoes in grupos:
+                aberto = acoes[0] in por_acao
+                if (titulo in abrir) == aberto:
+                    continue
+                for a in acoes:
+                    tb.removeAction(a) if aberto else tb.insertAction(agrupado, a)
+                agrupado.setVisible(aberto)
+            self.dicas.ligar(tb)  # os botões que acabaram de aparecer também têm animação
         self._ajustar_icones()
 
     def _garantir_largura_docks(self):
@@ -5014,6 +5092,7 @@ class MainWindow(QMainWindow):
         if tb is None:
             return
         larg, alt = lado + 18, lado + 12
+        self._alt_botao_lateral = alt
         for bt in tb.findChildren(QToolButton):
             if bt.parent() is tb and bt.objectName() != "qt_toolbar_ext_button":
                 bt.setFixedSize(larg, alt)
@@ -5293,6 +5372,12 @@ class MainWindow(QMainWindow):
         f["air"].setToolTip("Só registra a preferência; o comando de air assist vem na Etapa 16")
         f["air"].toggled.connect(lambda _=False: self._on_layer_form("air"))
         form.addRow("", f["air"])
+        for campo in f.values():  # a animação aparece no campo e também no nome dele
+            rotulo = form.labelForField(campo)
+            if rotulo is not None and rotulo.text():
+                for x in (campo, rotulo):
+                    x.setProperty("dica", rotulo.text())
+                rotulo.setToolTip(campo.toolTip())
         self.layer_form_box = QWidget()
         self.layer_form_box.setLayout(form)
         self._layer_panel_layout = v

@@ -149,23 +149,105 @@ class JanelaTest(unittest.TestCase):
 
 
 class DicasAnimadasTest(unittest.TestCase):
-    def test_todas_as_demos_desenham_e_instalam(self):
-        from PySide6.QtCore import QPoint
-        from redblack.ui.dica_animada import DEMOS, DicaAnimada
-        d = DicaAnimada()
-        for nome, demo in DEMOS.items():
-            for t in (0.0, 0.33, 0.66, 0.99):
-                d.mostrar(nome, "Texto de ajuda bem comprido para quebrar em mais de uma linha na janelinha.", demo,
-                          QPoint(0, 0))
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.w = MainWindow(QSettings(os.path.join(tmp.name, "t.ini"), QSettings.IniFormat))
+        self.w.ask_save = lambda: "discard"
+        self.w.resize(1920, 1040)
+        self.w.show()
+        QApplication.processEvents()
+
+    def tearDown(self):
+        self.w.close()
+        QApplication.processEvents()
+
+    def _folhas(self, m):
+        for a in m.actions():
+            if a.menu():
+                yield from self._folhas(a.menu())
+            elif not a.isSeparator():
+                yield a
+
+    def test_todas_as_cenas_desenham(self):
+        from PySide6.QtCore import QRect
+        from redblack.ui.animacoes import JOG, TABELA
+        d = self.w.dicas.dica
+        for cena in {c for c, _ in TABELA.values()} | set(JOG.values()):
+            for t in (0.0, 0.33, 0.66, 0.999):
+                d.mostrar("Nome", "Texto bem comprido para quebrar em mais de uma linha.", cena, QRect(0, 0, 20, 20))
                 d.t = t
-                d.grab()  # desenha sem erro em vários momentos
+                d.grab()
         d.esconder()
-        with tempfile.TemporaryDirectory() as tmp:
-            w = MainWindow(QSettings(os.path.join(tmp, "t.ini"), QSettings.IniFormat))
-            w.ask_save = lambda: "discard"
-            self.assertEqual(w.tools["bolear"].property("demo"), "bolear")
-            self.assertEqual(w.tools["star"].property("demo"), "star")
-            w.close()
+
+    def test_toda_funcao_tem_animacao_e_explicacao(self):
+        """Comando novo sem animação reprova aqui: acrescente-o à TABELA de animacoes.py."""
+        from PySide6.QtWidgets import QAbstractButton, QToolButton
+        from redblack.ui.animacoes import buscar, nome_limpo
+        from redblack.ui.dica_animada import Dicas
+        falta = []
+        acoes = list(self._folhas(self.w.menuBar()))
+        acoes += [a for a in self.w._menu_contexto if a is not None and not a.menu()]
+        for a in acoes:
+            cena, frase = buscar(a.text(), a.toolTip())
+            if not cena or not frase or frase == nome_limpo(a.text()):
+                falta.append(a.text())
+        falta += [t for k, t in self.w.ACOES_CAMADAS if k and not buscar(t)[0]]
+        for b in self.w.findChildren(QAbstractButton):
+            interno = b.objectName().startswith("qt_") or b.objectName().startswith("Scroll")
+            if interno or (isinstance(b, QToolButton) and b.menu()):  # botão de grupo: os itens têm a deles
+                continue
+            nome, cena, frase = Dicas.cena_de(b)
+            if not cena or not nome or not frase or frase == nome:
+                falta.append(b.text() or b.toolTip())
+        for campo in self.w.layer_form.values():
+            if not all(Dicas.cena_de(campo)[1:]):
+                falta.append(campo.property("dica"))
+        self.assertEqual(falta, [])
+
+    def test_aparece_no_botao_e_no_menu_sem_cobrir_e_some(self):
+        from PySide6.QtCore import QEvent, QRect
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QToolBar
+        d = self.w.dicas
+        botao = self.w.barra_principal.widgetForAction(self.w.actions_by_key["undo"])
+        QApplication.sendEvent(botao, QEvent(QEvent.Enter))
+        self.assertTrue(d.espera.isActive())
+        d._mostrar()
+        self.assertTrue(d.dica.isVisible())
+        self.assertEqual(d.dica.titulo, "Desfazer")
+        barra = next(b for b in self.w.findChildren(QToolBar) if b.isAncestorOf(botao))
+        self.assertFalse(d.dica.geometry().intersects(QRect(barra.mapToGlobal(barra.rect().topLeft()), barra.size())))
+        QApplication.sendEvent(botao, QEvent(QEvent.Leave))
+        self.assertFalse(d.dica.isVisible())
+        menu = self.w.menuBar().actions()[1].menu()
+        menu.popup(self.w.mapToGlobal(self.w.rect().center()))
+        desfazer = self.w.actions_by_key["undo"]
+        self.assertFalse(desfazer.isEnabled())  # item cinza também explica para que serve
+        QTest.mouseMove(menu, menu.actionGeometry(desfazer).center())
+        self.assertTrue(d.espera.isActive())
+        d._mostrar()
+        self.assertTrue(d.dica.isVisible())
+        self.assertFalse(d.dica.geometry().intersects(menu.geometry()))
+        menu.close()
+        d.dica._passo()
+        self.assertFalse(d.dica.isVisible())
+        self.w.settings.setValue("dicas_animadas", False)  # Configurações → Visual
+        QApplication.sendEvent(botao, QEvent(QEvent.Enter))
+        self.assertFalse(d.espera.isActive())
+
+    def test_botoes_agrupados_abrem_na_tela_grande_e_fecham_na_pequena(self):
+        def soltos(largura, altura):
+            self.w.resize(largura, altura)
+            for _ in range(5):
+                QApplication.processEvents()
+            return [titulo for barra, titulo, agrupado, _ in self.w._grupos_vista
+                    if barra is self.w.barra_principal and not agrupado.isVisible()]
+        todos = soltos(1920, 1040)
+        self.assertIn("Espelhar", todos)
+        self.assertTrue(all(self.w.barra_principal.widgetForAction(a).isVisible() for a in self.w.acts_girar))
+        self.assertLess(len(soltos(900, 700)), len(todos))
+        self.assertEqual(soltos(1920, 1040), todos)
 
 
 if __name__ == "__main__":

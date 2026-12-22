@@ -2,6 +2,11 @@
 
 Referência completa das funções, atalhos e fluxos. Visão geral e instalação: [README](../README.md).
 
+## Para que serve cada botão (animações)
+
+Pare o mouse em cima de qualquer botão, item de menu ou campo: aparece uma animação curta mostrando o que ele faz.
+Funciona também nos itens cinza. Para desligar: Configurações → Visual → Animações ao passar o mouse.
+
 ## Encaixe em cantos e pontos (`F9`)
 Ligado por padrão. Medir, formas, linhas, texto e nós grudam em cantos, centros, cantos da mesa e no
 ponto inicial da linha (clicar nele fecha o contorno). Uma marca amarela mostra onde vai encaixar.

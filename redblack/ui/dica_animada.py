@@ -1,10 +1,12 @@
-"""Dicas animadas das ferramentas: ao parar o mouse num botão, uma janelinha mostra o nome, o que faz e uma
-animação curta da ferramenta sendo usada (desenhada pelo próprio programa, sem vídeo)."""
+"""Dicas animadas: ao parar o mouse num botão, item de menu ou campo, uma janelinha mostra o nome, o que faz e uma
+animação curta da função sendo usada (desenhada pelo próprio programa, sem vídeo). As cenas ficam em animacoes.py."""
 import math
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QToolButton, QWidget
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (
+    QAbstractButton, QDockWidget, QMenu, QStatusBar, QToolBar, QToolButton, QWidget,
+)
 
 AZUL, VERMELHO, AMARELO, CINZA = QColor("#2f6bff"), QColor("#e0313b"), QColor("#ffcc33"), QColor("#9aa3b2")
 CICLO_MS = 2600
@@ -326,19 +328,27 @@ class DicaAnimada(QWidget):
     LARG, ALT_ANIM = 260, 150
 
     def __init__(self):
-        super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint)
+        super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowTransparentForInput)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.titulo, self.texto, self.demo, self.t = "", "", None, 0.0
+        self.dono = None  # widget de onde a dica saiu: sumiu ele, some a dica
         self.timer = QTimer(self, interval=33, timeout=self._passo)
         self.setFixedWidth(self.LARG)
 
-    def mostrar(self, titulo, texto, demo, pos):
-        self.titulo, self.texto, self.demo, self.t = titulo, texto, demo, 0.0
-        from PySide6.QtGui import QFontMetrics
+    def mostrar(self, titulo, texto, demo, perto, dono=None, abaixo=False):
+        """perto: retângulo na tela que a dica não pode cobrir; ela fica ao lado (ou abaixo) e nunca sai da tela."""
+        self.titulo, self.texto, self.demo, self.t, self.dono = titulo, texto, demo, 0.0, dono
         fm = QFontMetrics(QFont("Segoe UI", 9))  # a mesma fonte do texto desenhado
-        linhas = fm.boundingRect(QRectF(0, 0, self.LARG - 20, 600).toRect(), Qt.TextWordWrap, texto).height()
+        linhas = fm.boundingRect(QRect(0, 0, self.LARG - 20, 600), Qt.TextWordWrap, texto).height()
         self.setFixedHeight(int(self.ALT_ANIM + 46 + linhas))
-        self.move(pos)
+        tela = (QGuiApplication.screenAt(perto.center()) or QGuiApplication.primaryScreen()).availableGeometry()
+        x, y = (perto.left(), perto.bottom() + 8) if abaixo else (perto.right() + 8, perto.top())
+        if abaixo and y + self.height() > tela.bottom():
+            y = perto.top() - self.height() - 8
+        elif not abaixo and x + self.width() > tela.right():
+            x = perto.left() - self.width() - 8
+        self.move(max(tela.left(), min(x, tela.right() - self.width())),
+                  max(tela.top(), min(y, tela.bottom() - self.height())))
         self.show()
         self.timer.start()
 
@@ -347,6 +357,11 @@ class DicaAnimada(QWidget):
         self.hide()
 
     def _passo(self):
+        try:
+            if self.dono is not None and not self.dono.isVisible():
+                return self.esconder()
+        except RuntimeError:  # o menu já foi apagado
+            return self.esconder()
         self.t = (self.t + self.timer.interval() / CICLO_MS) % 1.0
         self.update()
 
@@ -374,51 +389,100 @@ class DicaAnimada(QWidget):
         p.end()
 
 
-class _Filtro(QObject):
-    def __init__(self, ligado):
-        super().__init__()
+class Dicas(QObject):
+    """Liga as dicas animadas na janela. Uma só para tudo: botões, itens de menu e campos."""
+
+    def __init__(self, janela, ligado=lambda: True):
+        super().__init__(janela)
         self.dica = DicaAnimada()
         self.ligado = ligado  # função -> bool (Configurações → Visual)
-        self.espera = QTimer(self, singleShot=True, interval=550)
+        self.espera = QTimer(self, singleShot=True)
         self.espera.timeout.connect(self._mostrar)
-        self.alvo = None
+        self._proxima = None
 
-    def eventFilter(self, obj, ev):
-        if not isinstance(obj, QToolButton) or obj.defaultAction() is None:
-            return False
-        demo = obj.defaultAction().property("demo")
-        if not demo or not self.ligado():
-            return False
+    def menu(self, m):
+        """Liga os itens de um menu; os submenus entram quando ele abre (alguns são montados na hora)."""
+        if not m.property("com_dica"):
+            m.setProperty("com_dica", True)
+            m.setMouseTracking(True)
+            m.installEventFilter(self)
+
+    def ligar(self, raiz):
+        """Botões e campos dentro de `raiz` que têm animação (chamar de novo não repete)."""
+        for w in raiz.findChildren(QWidget):
+            if w.property("com_dica") or not (isinstance(w, QAbstractButton) or w.property("dica")):
+                continue
+            w.setProperty("com_dica", True)
+            w.installEventFilter(self)
+            if isinstance(w, QToolButton) and w.menu() is not None:
+                self.menu(w.menu())
+
+    @staticmethod
+    def cena_de(w):
+        """(título, cena, frase) de um botão ou campo."""
+        from .animacoes import buscar, nome_limpo
+        a = w.defaultAction() if isinstance(w, QToolButton) else None
+        nome = w.property("dica") or (a.text() if a else w.text())
+        demo, frase = buscar(nome, a.toolTip() if a else w.toolTip())
+        return nome_limpo(nome) or w.toolTip().split(" (")[0], demo, frase
+
+    @staticmethod
+    def _lugar(w):
+        """(retângulo que a dica não cobre, dica abaixo?): a barra ou o painel inteiro onde o botão está."""
+        r = QRect(w.mapToGlobal(w.rect().topLeft()), w.size())
+        barra = w.parentWidget()
+        while barra is not None and not isinstance(barra, (QToolBar, QStatusBar, QDockWidget)):
+            barra = barra.parentWidget()
+        if barra is None:
+            return r, False
+        b = QRect(barra.mapToGlobal(barra.rect().topLeft()), barra.size())
+        if isinstance(barra, QStatusBar) or (isinstance(barra, QToolBar) and barra.orientation() == Qt.Horizontal):
+            return QRect(r.left(), b.top(), r.width(), b.height()), True
+        return QRect(b.left(), r.top(), b.width(), r.height()), False
+
+    def eventFilter(self, w, ev):
         tipo = ev.type()
+        if isinstance(w, QMenu):
+            if tipo == QEvent.MouseMove:  # e não o sinal hovered: ele não avisa nos itens desabilitados
+                self._no_item(w, w.actionAt(ev.position().toPoint()))
+            elif tipo == QEvent.Show:
+                for a in w.actions():
+                    if a.menu():
+                        self.menu(a.menu())
+            elif tipo in (QEvent.Leave, QEvent.Hide):
+                self.cancelar()
+            return False
         if tipo == QEvent.Enter:
-            self.alvo = obj
-            self.espera.start()
+            if self.ligado():
+                titulo, demo, frase = self.cena_de(w)
+                if demo:
+                    self._agendar(titulo, demo, frase, *self._lugar(w), w, 550)
         elif tipo in (QEvent.Leave, QEvent.MouseButtonPress, QEvent.Hide):
-            self.espera.stop()
-            self.dica.esconder()
+            self.cancelar()
         elif tipo == QEvent.ToolTip:
-            return True  # a dica animada substitui a dica comum
+            return bool(self.ligado() and self.cena_de(w)[1])  # a animada substitui a dica comum
         return False
 
+    def _no_item(self, m, a):
+        from .animacoes import buscar, nome_limpo
+        demo, frase = buscar(a.text(), a.toolTip()) if a and not a.menu() and self.ligado() else (None, "")
+        if not demo:
+            return self.cancelar()
+        r = m.actionGeometry(a)
+        self._agendar(nome_limpo(a.text()), demo, frase, QRect(m.mapToGlobal(r.topLeft()), r.size()), False, m, 350)
+
+    def _agendar(self, titulo, demo, frase, perto, abaixo, dono, ms):
+        if self._proxima and self._proxima[2] is demo and self._proxima[4] is dono and self._proxima[0] == titulo:
+            return  # o mouse só andou dentro do mesmo item
+        self.cancelar()
+        self._proxima = (titulo, frase, demo, perto, dono, abaixo)
+        self.espera.start(ms)
+
+    def cancelar(self):
+        self.espera.stop()
+        self._proxima = None
+        self.dica.esconder()
+
     def _mostrar(self):
-        b = self.alvo
-        if b is None or not b.underMouse():
-            return
-        a = b.defaultAction()
-        titulo, _, resto = a.toolTip().partition(" — ")
-        pos = b.mapToGlobal(b.rect().topRight()) + QPointF(8, 0).toPoint()
-        self.dica.mostrar(titulo or a.text().replace("&", ""), resto or a.toolTip(), DEMOS.get(a.property("demo")), pos)
-
-
-def instalar(barra, acoes, ligado=lambda: True):
-    """Liga as dicas animadas nos botões da `barra` para {chave_da_demo: ação}."""
-    filtro = _Filtro(ligado)
-    for chave, acao in acoes.items():
-        if chave not in DEMOS:
-            continue
-        acao.setProperty("demo", chave)
-        bt = barra.widgetForAction(acao)
-        if bt is not None:
-            bt.installEventFilter(filtro)
-    barra._filtro_dicas = filtro  # mantém vivo enquanto a barra existir
-    return filtro
+        if self._proxima:
+            self.dica.mostrar(*self._proxima)

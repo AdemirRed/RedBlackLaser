@@ -1,5 +1,12 @@
 # Progresso
 
+## 0.71.0 (2026-12-22): animação em cada função e barras que se ajustam à tela
+- Parar o mouse em qualquer botão, item de menu ou campo da janela principal mostra uma animação curta e uma frase do
+  que ele faz, inclusive nos itens cinza. Cenas em `ui/animacoes.py`; um teste reprova comando novo sem animação.
+- Liga/desliga em Configurações → Visual. As janelas separadas (caixas, orçamento etc.) continuam com dica de texto.
+- Barras: na tela grande os botões agrupados (espelhar, girar, alinhar…) aparecem soltos; na pequena voltam a agrupar.
+- Girar 90° ganhou botões na barra Principal.
+
 ## 0.70.1 (2026-12-22): RedBlack invisível na memória
 - "Abrir no RedBlack" (Claude/Codex) herdava o modo sem tela do servidor MCP: o programa abria invisível, não havia
   como fechar e travava a instalação. Agora abre sempre com janela.

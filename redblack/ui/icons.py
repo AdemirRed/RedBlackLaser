@@ -13,6 +13,8 @@ _PATHS = {
     "ungroup": '<rect x="3" y="3" width="8" height="8"/><circle cx="17" cy="17" r="4"/><path d="M14 6h7M6 14v7"/>',
     "flip_h": '<path d="M12 3v18" stroke-dasharray="2 2"/><path d="M10 6L3 18h7z"/><path d="M14 6l7 12h-7z"/>',
     "flip_v": '<path d="M3 12h18" stroke-dasharray="2 2"/><path d="M6 10L18 3v7z"/><path d="M6 14l12 7v-7z"/>',
+    "rot_cw": '<path d="M19 9a8 8 0 1 0 1 5"/><path d="M20 3v6h-6"/>',
+    "rot_ccw": '<path d="M5 9a8 8 0 1 1-1 5"/><path d="M4 3v6h6"/>',
     "mirror_line": '<path d="M3 21L21 3" stroke-dasharray="2 2"/><path d="M4 12l6-6 0 6z"/><path d="M12 20l6-6-6 0z"/>',
     "align_left": '<path d="M4 3v18"/><rect x="6" y="5" width="12" height="5"/><rect x="6" y="14" width="7" height="5"/>',
     "align_hcenter": '<path d="M12 3v18"/><rect x="5" y="5" width="14" height="5"/><rect x="8" y="14" width="8" height="5"/>',
