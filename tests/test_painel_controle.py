@@ -308,6 +308,118 @@ class PainelControleTest(unittest.TestCase):
         self._rodar()
         self.assertEqual(self.w.conexao.trabalho, cx.TRABALHO_FIM)
 
+    def _liberar(self):
+        self.conectar()
+        self.w.ask_liberar_controle = lambda: True
+        self.w.btn_controle.setChecked(True)
+        self.ticks(5)
+        return self.w.conexao.tr.sim
+
+    def _segurar(self, alvo, tecla):
+        """Seta apertada até passar do tempo de "segurar", um pouco de movimento e solta."""
+        from PySide6.QtTest import QTest
+        QTest.keyPress(alvo, tecla)
+        self.assertTrue(self.w._jog_segurar.isActive())
+        self.w._jog_segurar.stop()
+        self.w._jog_continuo()
+        self.ticks(8)
+        QTest.keyRelease(alvo, tecla)
+        self.ticks(40)
+
+    def test_seta_segurada_anda_de_qualquer_botao_da_mesa_e_da_tela_de_corte(self):
+        """Clicar em Referenciar, na mesa ou iniciar um trabalho tirava o foco das setas e elas paravam de mover."""
+        from PySide6.QtCore import Qt
+        sim = self._liberar()
+        self.w.canvas.scene.clearSelection()
+        for alvo in (self.w.btn_home, self.w.btn_iniciar, self.w.canvas.view, self.w.tela_corte.vista,
+                     self.w.tela_corte.btn_voltar):
+            x = sim.pos[0]
+            self._segurar(alvo, Qt.Key_Right)
+            self.assertGreater(sim.pos[0], x + 1)
+            self.assertLess(sim.pos[0], x + 60)  # soltou: parou no meio do caminho
+
+    def test_setas_na_mesa_com_objeto_selecionado_continuam_movendo_o_objeto(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        sim = self._liberar()
+        self.w.create_shape(fm.rect_path(QRectF(20, 20, 15, 15)), "rect")
+        x = self.w._sel()[0].sceneBoundingRect().x()
+        QTest.keyClick(self.w.canvas.view, Qt.Key_Right)
+        self.ticks(40)
+        self.assertGreater(self.w._sel()[0].sceneBoundingRect().x(), x)
+        self.assertEqual(sim.pos, (0.0, 0.0))
+
+    def test_setas_sem_controle_liberado_nao_mexem_na_maquina(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        self.conectar()
+        QTest.keyPress(self.w.canvas.view, Qt.Key_Right)
+        self.assertIsNone(self.w._jog_seta)
+
+    def test_segurar_a_seta_da_tela_com_o_mouse_anda_ate_soltar(self):
+        from PySide6.QtCore import Qt
+        from PySide6.QtTest import QTest
+        sim = self._liberar()
+        b = self.w.jog_btns["right"]
+        QTest.mousePress(b, Qt.LeftButton)
+        self.assertTrue(self.w._jog_segurar.isActive())
+        self.w._jog_segurar.stop()
+        self.w._jog_continuo()
+        self.ticks(8)
+        QTest.mouseRelease(b, Qt.LeftButton)
+        self.ticks(40)
+        self.assertGreater(sim.pos[0], 1)
+        self.assertLess(sim.pos[0], 60)
+        x = sim.pos[0]
+        QTest.mouseClick(b, Qt.LeftButton)  # clique rápido: só um passo (10 mm)
+        self.ticks(60)
+        self.assertAlmostEqual(sim.pos[0], x + 10, delta=0.01)
+
+    def test_soltar_a_seta_antes_de_o_comando_sair_nao_deixa_o_cabecote_andando(self):
+        sim = self._liberar()
+        c = self.w.conexao
+        c.jog(200, 0, 3000)
+        c.parar_jog()  # o $J ainda está na fila
+        self.ticks(200)
+        self.assertEqual(sim.pos, (0.0, 0.0))
+        c.jog(200, 0, 3000)
+        c._enviar(c._fila.pop(0))  # saiu, mas a placa ainda não respondeu "ok"
+        sim.planner.clear()  # o 0x85 chegou antes de a linha virar movimento
+        n = len(c.log)
+        c.parar_jog()
+        self.ticks(5)
+        self.assertEqual([t for _, t in c.log[n:]].count("[cancelar jog]"), 2)  # repete depois do "ok"
+
+    def test_duplo_clique_na_tela_de_corte_leva_o_laser(self):
+        """A tela de corte abre sozinha no trabalho e continua aberta no fim: o duplo clique tem de valer nela."""
+        from PySide6.QtCore import QPointF, Qt
+        from PySide6.QtTest import QTest
+        sim = self._liberar()
+        self.w.show()
+        self.w.act_tela_corte.setChecked(True)
+        app.processEvents()
+        v = self.w.tela_corte.vista
+        QTest.mouseDClick(v.viewport(), Qt.LeftButton, Qt.NoModifier, v.mapFromScene(QPointF(120, 80)))
+        self.ticks(300)
+        W, H = gc.area(gc.PERFIL)
+        alvo = gc.doc_para_maquina(120, 80, W, H)
+        self.assertAlmostEqual(sim.pos[0], alvo[0], delta=1)
+        self.assertAlmostEqual(sim.pos[1], alvo[1], delta=1)
+
+    def test_trabalho_salvo_sobrevive_a_queda_de_luz_no_meio_da_gravacao(self):
+        """O arquivo antigo só é trocado pelo novo depois de o novo estar no disco (fsync + troca de uma vez)."""
+        from unittest import mock
+        self._liberar()
+        self.w._gravar_trabalho(["G21", "G90", "G0 X1", "G0 X2"], 0)
+        self.w._prog["ok"] = 2
+        self.w._escrever_progresso()
+        self.w._prog["ok"] = 3
+        with mock.patch("os.fsync", side_effect=OSError("caiu a luz")) as disco:
+            self.w._escrever_progresso()  # falhou: fica o anterior, e a tela não para no meio do trabalho
+        disco.assert_called_once()
+        linhas, prog = self.w.trabalho_salvo()
+        self.assertEqual((len(linhas), prog["ok"]), (4, 2))
+
     def test_mira_continua_e_soltar_motores(self):
         self.conectar()
         sim = self.w.conexao.tr.sim

@@ -160,6 +160,9 @@ class Conexao:
 
     def parar_jog(self):
         if self.controle and self.estado == CONECTADO:
+            # soltou antes de o movimento sair daqui: ele não pode ir depois do 0x85 (andaria até o fim do curso)
+            self._fila = [cmd for cmd in self._fila if not cmd.startswith("$J=")]
+            self._cancelar_jog = (self._atual or "").startswith("$J=")  # enviado e sem "ok": repete quando vier
             self.tr.escrever(bytes([0x85]))
             self._registrar("→", "[cancelar jog]")
 
@@ -629,6 +632,8 @@ class Conexao:
                 else:
                     self.ultimo_erro_comando = ""
                 self._atual, self._t = None, 0.0
+                if getattr(self, "_cancelar_jog", False):  # a placa só aceitou o movimento depois do 0x85
+                    self.parar_jog()
         elif linha.startswith("ALARM:"):
             self._reref_fase = None  # ex.: ALARM:9 = o $H não achou o fim de curso
             self.referenciada = False

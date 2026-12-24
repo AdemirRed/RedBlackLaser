@@ -1,6 +1,6 @@
 ﻿; Instalador do RedBlack Laser (Inno Setup 6). Gerado por instalador\gerar.ps1.
 #ifndef Versao
-  #define Versao "0.71.1"
+  #define Versao "0.71.2"
 #endif
 
 [Setup]

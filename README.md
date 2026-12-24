@@ -4,10 +4,10 @@
 
 **Software próprio para desenhar, preparar e cortar/gravar a laser, do vetor ao G-code e à máquina GRBL.**
 
-![versão](https://img.shields.io/badge/versão-0.71.1-e0313b)
+![versão](https://img.shields.io/badge/versão-0.71.2-e0313b)
 ![python](https://img.shields.io/badge/Python-3.10%2B-3776ab)
 ![qt](https://img.shields.io/badge/PySide6-Qt%206-41cd52)
-![testes](https://img.shields.io/badge/testes-736%20passando-1fa34a)
+![testes](https://img.shields.io/badge/testes-743%20passando-1fa34a)
 ![plataforma](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
 ![grbl](https://img.shields.io/badge/máquina-GRBL-101010)
 
@@ -26,7 +26,7 @@
 | 🎨 **30 camadas (C00–C29)** | Linha, preenchimento ou imagem, cada uma com velocidade, potência, passadas, kerf, pontes, sobrecorte e entrada/saída |
 | 👁️ **Prévia do percurso** | Animação do caminho do laser, tempo estimado e ordem de corte (furos antes do contorno) |
 | ⚙️ **G-code para GRBL** | Exportação validada (área, laser desligado no fim), compensação de velocidade no eixo X, kerf |
-| 🕹️ **Controle da máquina** | Conectar, mover o cabeçote (botões e **setas do teclado**: toque = 10 mm, Alt 0,1, Ctrl 1, Shift 50; segurar = anda até soltar), enquadrar (com ou sem laser fraco), origem, homing, enviar, pausar e parar |
+| 🕹️ **Controle da máquina** | Conectar, mover o cabeçote (botões e **setas do teclado**: toque = 10 mm, Alt 0,1, Ctrl 1, Shift 50; segurar = anda até soltar, também com o mouse nas setas da tela; duplo clique na mesa leva o laser até o ponto), enquadrar (com ou sem laser fraco), origem, homing, enviar, pausar e parar |
 | 🧪 **Simulador GRBL** | Teste tudo sem máquina: o simulador responde como uma placa de verdade |
 | 🏭 **Produção** | Texto variável com planilha CSV (lote), gabarito na mesa, frisos para dobrar MDF, matriz de testes de material, rotativo |
 | 🔌 **Plugins** | Plano de corte (lista de materiais → chapas), orçamento em PDF, colorir metal, cilindros e copos |

@@ -5,7 +5,7 @@ G-code congelado na hora do Iniciar: a mudança só vale ao começar de novo).
 """
 import datetime
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QRegion
 from PySide6.QtWidgets import (QFrame, QGraphicsView, QHBoxLayout, QLabel, QProgressBar, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
@@ -17,6 +17,8 @@ PX_TRILHA = 4  # pixels por mm na imagem da trilha (mesa de 400 mm = 1600 px, ~1
 
 class VistaCorte(QGraphicsView):
     """A mesma cena da edição, só para ver: mira do cabeçote e o caminho já feito com laser (verde)."""
+
+    duploClique = Signal(QPointF)  # ponto da mesa (mm): leva o laser até lá
 
     def __init__(self, cena):
         super().__init__(cena)
@@ -32,6 +34,10 @@ class VistaCorte(QGraphicsView):
     def mostrar_mesa(self, mesa: QRectF):
         self.mesa = QRectF(mesa)
         self.fitInView(self.mesa.adjusted(-8, -8, 8, 8), Qt.KeepAspectRatio)
+
+    def mouseDoubleClickEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.duploClique.emit(self.mapToScene(e.position().toPoint()))
 
     def resizeEvent(self, e):
         super().resizeEvent(e)

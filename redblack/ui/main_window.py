@@ -13,6 +13,7 @@ from datetime import datetime
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QActionGroup, QColor, QKeySequence, QPainterPath, QTransform, QUndoCommand, QUndoStack
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView, QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QDockWidget, QDoubleSpinBox, QFileDialog,
     QFormLayout, QFrame, QGroupBox, QProgressBar, QInputDialog, QLineEdit, QListWidgetItem, QMenu, QPlainTextEdit,
     QGridLayout, QHBoxLayout, QLabel, QListWidget, QMainWindow, QMessageBox, QPushButton, QScrollArea,
@@ -4782,6 +4783,7 @@ class MainWindow(QMainWindow):
         view.textRequested.connect(self._on_text_click)
         view.editTextRequested.connect(self.edit_text)
         view.duploCliqueVazio.connect(self.laser_ate_ponto)
+        self.tela_corte.vista.duploClique.connect(self.laser_ate_ponto)
         view.soltouArquivos.connect(self.soltar)
         # Formas: atalhos da referência (Ctrl+R, Ctrl+E, Ctrl+L, Ctrl+`).
         for key, kind, sc, tip in (
@@ -5825,7 +5827,11 @@ class MainWindow(QMainWindow):
             b.setIconSize(QSize(26, 26))
             b.setAccessibleName(tip)
             b.setToolTip(tip + " (laser desligado)")
-            b.clicked.connect(lambda _=False, d=d: self._mover_cabecote(d))
+            if d is None:
+                b.clicked.connect(lambda _=False: self._mover_cabecote(None))
+            else:  # clique = um passo; segurar com o mouse = anda até soltar (igual à seta do teclado)
+                b.pressed.connect(lambda d=d: self._apertar_jog(d, self.jog_passo.currentData()))
+                b.released.connect(self._soltar_jog)
             b.setFocusPolicy(Qt.StrongFocus)  # depois do clique, as setas do teclado movem o cabeçote
             b.installEventFilter(self)
             self.jog_btns[name] = b
@@ -6000,6 +6006,10 @@ class MainWindow(QMainWindow):
                   self.btn_zerar_origem, self.btn_home, self.btn_retomar, self.btn_faixa, self.btn_mira,
                   self.btn_motores, self.btn_laser):
             b.setEnabled(False)  # tudo travado até conectar (e o controle até ser liberado)
+        # Setas também valem com o foco nestes: Referenciar, Iniciar ou clicar na mesa tirava o foco das setas da tela
+        for b in (*w.findChildren(QAbstractButton), *self.tela_corte.findChildren(QAbstractButton),
+                  self.canvas.view, self.tela_corte.vista):
+            b.installEventFilter(self)
         v.addWidget(QLabel("O botão Parar do aplicativo não substitui a parada de emergência física."))
         v.itemAt(v.count() - 1).widget().setWordWrap(True)
         v.addStretch(1)
@@ -6625,24 +6635,41 @@ class MainWindow(QMainWindow):
     _SETAS = {Qt.Key_Up: (0, 1), Qt.Key_Down: (0, -1), Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0)}
 
     def eventFilter(self, obj, ev):
-        """Setas com um botão de mover focado: toque = 10 mm (Alt 0,1 · Ctrl 1 · Shift 50); segurar = anda até soltar."""
-        if obj in getattr(self, "jog_btns", {}).values() or obj is getattr(self, "btn_laser", None):
-            t = ev.type()
-            if t in (QEvent.KeyPress, QEvent.KeyRelease) and ev.key() in self._SETAS:
+        """Setas do teclado: toque = 10 mm (Alt 0,1 · Ctrl 1 · Shift 50); segurar = anda até soltar."""
+        t = ev.type()
+        if t in (QEvent.KeyPress, QEvent.KeyRelease, QEvent.FocusOut):
+            if t != QEvent.FocusOut and ev.key() in self._SETAS and self._setas_movem(obj):
                 if not ev.isAutoRepeat():
                     self._seta_jog(ev.key(), ev.modifiers(), t == QEvent.KeyPress)
                 return True
             if t == QEvent.FocusOut and self._jog_seta:  # perdeu o foco segurando: nunca deixar andando
-                self._seta_jog(None, None, False)
+                self._soltar_jog()
         return super().eventFilter(obj, ev)
+
+    def _setas_movem(self, obj):
+        """As setas do teclado movem o cabeçote com o foco em `obj`?"""
+        if obj in self.jog_btns.values() or obj is self.btn_laser or self._jog_seta:
+            return True
+        c, v = self.conexao, self.canvas.view
+        if (c is None or c.estado != cx.CONECTADO or not c.controle or self.btn_laser.isChecked()
+                or c.trabalho in (cx.TRABALHO_RODANDO, cx.TRABALHO_PAUSADO)):
+            return False
+        # na mesa, com objeto selecionado ou ferramenta ativa, as setas continuam sendo do desenho
+        return obj is not v or not (v.selected() or v.draw_tool or v.measure_mode or v.text_mode or v.node_mode
+                                    or v.coleta is not None)
 
     def _seta_jog(self, key, mods, apertou):
         if apertou:
             passo = (0.1 if mods & Qt.AltModifier else 1.0 if mods & Qt.ControlModifier
                      else 50.0 if mods & Qt.ShiftModifier else 10.0)
-            self._jog_seta = (self._SETAS[key], passo)
-            self._jog_segurar.start()
-            return
+            return self._apertar_jog(self._SETAS[key], passo)
+        self._soltar_jog()
+
+    def _apertar_jog(self, direcao, passo):
+        self._jog_seta = (direcao, passo)
+        self._jog_segurar.start()
+
+    def _soltar_jog(self):
         if self._jog_seta is None:
             return
         (d, passo), self._jog_seta = self._jog_seta, None
@@ -6999,6 +7026,7 @@ class MainWindow(QMainWindow):
             self.pilha_central.setCurrentIndex(0)
             if getattr(self, "_estado_edicao", None) is not None:
                 self.restoreState(self._estado_edicao)
+        (self.tela_corte.vista if on else self.canvas.view).setFocus()  # setas do teclado: ver _setas_movem
         self.act_tela_corte.blockSignals(True)
         self.act_tela_corte.setChecked(on)
         self.act_tela_corte.blockSignals(False)
@@ -7073,8 +7101,14 @@ class MainWindow(QMainWindow):
         """Guarda as linhas enviadas (uma vez) e o progresso (a cada segundo) para retomar depois."""
         pasta = self._pasta_trabalho()
         if base == 0:  # trabalho novo: grava as linhas
-            with open(os.path.join(pasta, "trabalho.gcode"), "w", encoding="utf-8") as f:
-                f.write("\n".join(linhas))
+            try:
+                if os.path.exists(antigo := os.path.join(pasta, "progresso.json")):
+                    os.remove(antigo)  # o progresso do trabalho anterior nunca pode valer para estas linhas
+                gc.salvar(os.path.join(pasta, "trabalho.gcode"), "\n".join(linhas))
+            except OSError as e:  # disco cheio etc.: o trabalho já começou e segue, só não dá para retomar
+                self._prog = None
+                self.statusBar().showMessage(f"Não deu para guardar o trabalho; se parar, não dá para retomar ({e}).")
+                return
         c = self.conexao
         self._prog = {"total": len(linhas) if base == 0 else self._prog["total"], "base": base, "ok": max(base, 0),
                       "projeto": self.file_path or "", "homing": bool(c and c.tem_homing),
@@ -7083,8 +7117,11 @@ class MainWindow(QMainWindow):
 
     def _escrever_progresso(self):
         import json as _json
-        with open(os.path.join(self._pasta_trabalho(), "progresso.json"), "w", encoding="utf-8") as f:
-            _json.dump(self._prog, f)
+        # gc.salvar força a ida ao disco: sem isso uma queda de luz deixava o arquivo vazio e não havia o que retomar
+        try:
+            gc.salvar(os.path.join(self._pasta_trabalho(), "progresso.json"), _json.dumps(self._prog))
+        except OSError:
+            pass  # arquivo preso por um instante (antivírus): fica o anterior e tenta de novo no próximo segundo
 
     def _salvar_progresso(self, c):
         import time

@@ -1,5 +1,15 @@
 # Progresso
 
+## 0.71.2 (2026-12-24): retomar depois de queda de luz, setas e clique na mesa
+- O trabalho em andamento vai mesmo para o disco (`gc.salvar`: temporário, fsync e troca): queda de luz no meio deixa a
+  última cópia boa e "Retomar interrompido" continua disponível.
+- Setas do teclado movem o cabeçote com o foco em qualquer botão do painel Máquina, na mesa (sem objeto selecionado) e na
+  tela de corte; antes, Iniciar, Referenciar ou clicar na mesa desligava. Segurar a seta da tela com o mouse também anda.
+- Duplo clique na tela de corte leva o laser até o ponto.
+- Soltar a seta antes de o comando sair da fila deixava o cabeçote andar até o fim: `parar_jog` descarta o que não saiu e
+  repete o cancelamento quando a placa só aceita o movimento depois.
+- Testado no simulador; falta conferir na máquina.
+
 ## 0.71.1 (2026-12-22): câmera clara, nítida e alinhada
 - A webcam abre no formato mais nítido até Full HD; o brilho se ajusta pela área da mesa (com controle manual) e a média
   dos quadros parados tira o chuvisco (`Melhorar`).
