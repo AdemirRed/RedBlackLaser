@@ -4,10 +4,10 @@
 
 **Software próprio para desenhar, preparar e cortar/gravar a laser, do vetor ao G-code e à máquina GRBL.**
 
-![versão](https://img.shields.io/badge/versão-0.71.2-e0313b)
+![versão](https://img.shields.io/badge/versão-0.72.0-e0313b)
 ![python](https://img.shields.io/badge/Python-3.10%2B-3776ab)
 ![qt](https://img.shields.io/badge/PySide6-Qt%206-41cd52)
-![testes](https://img.shields.io/badge/testes-743%20passando-1fa34a)
+![testes](https://img.shields.io/badge/testes-753%20passando-1fa34a)
 ![plataforma](https://img.shields.io/badge/Windows-10%20%7C%2011-0078d4)
 ![grbl](https://img.shields.io/badge/máquina-GRBL-101010)
 
@@ -94,7 +94,7 @@ Lista completa: **[docs/GUIA.md](docs/GUIA.md)**.
 ```text
 redblack/            aplicativo (núcleo sem interface + ui/ em PySide6)
 ├── ui/              janela principal, área de desenho, painéis e diálogos
-├── plugins/         plano de corte, orçamento, colorir metal, cilindros
+├── plugins/         plano de corte, orçamento, recibo, etiquetas, colorir metal, cilindros
 ├── gcode.py         geração de G-code GRBL      percurso.py   ordem e otimização do corte
 ├── conexao.py       serial/controle da máquina  simulador.py  GRBL simulado
 ├── importar_*.py    SVG, PDF, imagem            dxf.py        DXF

@@ -10,3 +10,8 @@ dist/
 
 # dados pessoais de clientes (Pix etc.): só neste PC
 tools/projetos/privado/
+
+# saídas e registros deste PC
+output/
+error.log
+o.txt

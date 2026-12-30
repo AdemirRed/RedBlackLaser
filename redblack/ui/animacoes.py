@@ -2157,6 +2157,8 @@ TABELA = {
     "Plano de corte (lista de materiais)": (_nesting(False), None), "Colorir metal com laser": (c_metal, None),
     "Cilindros e copos (cálculo da gravação)": (c_copo, None), "Orçamento (custo, preço e lucro)": (c_orcamento, None),
     "Gerador de caixas": (c_caixa3d, None), "Biblioteca de modelos (sites grátis)": (c_biblioteca, None),
+    "Recibo de compra": (c_orcamento, "Some os itens da compra e imprima o recibo na térmica de 58 mm."),
+    "Etiquetas de produto": (c_barras, "Nome, preço e código de barras ou QR, impressos na térmica de 58 mm."),
     # Organizar
     "Arredondar cantos": (DEMOS["bolear"], None),
     "Contorno elástico da seleção": (c_elastico, "Cria um contorno único em volta de todas as peças."),

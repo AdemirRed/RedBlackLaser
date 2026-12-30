@@ -1,5 +1,17 @@
 # Progresso
 
+## 0.72.0 (2026-12-30): recibo com Pix e etiquetas na térmica de 58 mm
+
+- Plugin "Recibo de compra": itens, total e forma de pagamento. O QR Pix com o valor só sai quando o cliente ainda vai
+  pagar; pago em dinheiro/cartão (ou Pix já pago) sai "TOTAL RECEBIDO", sem QR. Chave Pix e emitente ficam nas
+  configurações do PC (`recibo_pix/*`), NUNCA no código: o repositório é público.
+- Plugin "Etiquetas de produto": loja, nome, preço e EAN-13 ou QR, com prévia igual ao papel. Desenho em pontos
+  inteiros da impressora (203 dpi, 380 pontos úteis), só preto e branco: barras de 3 pontos por módulo.
+- `plugins/termica.py`: escolha da impressora (lembrada; sugere a que tem "58" no nome) e papel de 58 mm.
+- A POS-58 do dono é USB 0416:5011 (ESC/POS genérica).
+- Suíte: o python cai ao SAIR (shiboken6) depois de testes que abrem a janela principal; os testes passam e já era
+  assim na 0.71.2.
+
 ## 0.71.2 (2026-12-24): retomar depois de queda de luz, setas e clique na mesa
 - O trabalho em andamento vai mesmo para o disco (`gc.salvar`: temporário, fsync e troca): queda de luz no meio deixa a
   última cópia boa e "Retomar interrompido" continua disponível.
